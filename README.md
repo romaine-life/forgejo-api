@@ -16,11 +16,11 @@ It was agent-tools' `forgejo` package until shared packages got repositories of 
 ## Using it
 
 ```text
-require github.com/romaine-life/forgejo-api v0.1.0
+require forgejo.romaine.life/romaine-life/forgejo-api v0.1.0
 ```
 
 ```go
-import forgejo "github.com/romaine-life/forgejo-api"
+import forgejo "forgejo.romaine.life/romaine-life/forgejo-api"
 
 client, err := forgejo.New()
 ```
