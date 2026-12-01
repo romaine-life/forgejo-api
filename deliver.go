@@ -131,26 +131,38 @@ func (c *Client) download(link, what string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 }
 
-// Repos lists an owner's repos that aren't archived, as owner/name.
-func (c *Client) Repos(owner string) ([]string, error) {
-	var out []string
+// Repo is one of an owner's repos, with its topics.
+type Repo struct {
+	FullName string   `json:"full_name"`
+	Archived bool     `json:"archived"`
+	Topics   []string `json:"topics"`
+}
+
+// Repos lists an owner's repos that aren't archived, each with its topics.
+func (c *Client) Repos(owner string) ([]Repo, error) {
+	var out []Repo
 	for page := 1; ; page++ {
-		var list []struct {
-			FullName string `json:"full_name"`
-			Archived bool   `json:"archived"`
-		}
+		var list []Repo
 		if err := c.Get(fmt.Sprintf("/orgs/%s/repos?limit=50&page=%d", owner, page), &list); err != nil {
 			return nil, err
 		}
 		for _, r := range list {
 			if !r.Archived {
-				out = append(out, r.FullName)
+				out = append(out, r)
 			}
 		}
 		if len(list) < 50 {
 			return out, nil
 		}
 	}
+}
+
+// Topics is a repo's topics; ErrNotFound when Forgejo has no such repo.
+func (c *Client) Topics(repo string) ([]string, error) {
+	var r struct {
+		Topics []string `json:"topics"`
+	}
+	return r.Topics, c.Get("/repos/"+repo+"/topics?limit=50", &r)
 }
 
 // CommitInfo is one commit as Forgejo shows it: its message, when it was committed and
