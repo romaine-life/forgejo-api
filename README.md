@@ -54,10 +54,13 @@ match client.file(repo, "main", "Cargo.toml") {
 | `QueueLabel`, `QueueContext`, `Host` | `QUEUE_LABEL`, `QUEUE_CONTEXT`, `HOST` |
 | a struct of the caller's own, decoded by `Get` | `go_struct!` (Go's decoding, below), or `Serde<T>` for plain serde |
 
-Answers decode as Go's `encoding/json` decoded them into the Go package's structs (`gojson`,
-`goscan`): Go's scanner and its error wording, a key matched exactly or in any case and the
+Answers decode as Go's `encoding/json` decoded them into the Go package's structs, through the
+shared [gojson](https://forgejo.romaine.life/romaine-life/gojson) crate (the `gojson` and
+`goscan` modules keep the names this crate gave its own copy until
+[ATT-96](https://openproject.home.romaine.life/wp/ATT-96)): Go's scanner and its error wording, a key matched exactly or in any case and the
 later of two winning, a null changing nothing but emptying a list or `Option`, the first
-wrongly typed value being the error once the rest is filled, a number kept as its literal
+wrongly typed value being the error once the rest is filled, a list given twice filling the
+first's elements, a number kept as its literal
 (`-0` is 0, `1e1` no integer), each invalid UTF-8 byte and lone surrogate a U+FFFD, only the
 body's first value read, and a read failing after a whole value unnoticed. Nesting up to
 Go's 10,000 levels decodes on a thread sized for it. Bodies are written as Go writes a
@@ -65,7 +68,14 @@ Go's 10,000 levels decodes on a thread sized for it. Bodies are written as Go wr
 Go's `http.NewRequest` makes one (`escape::go_url`): its path kept when Go counts it validly
 encoded, else escaped again, and Go's error for a bad escape or a control character.
 
-Measured against the Go on 1,180 scripted calls (every method; ordinary answers, every
+Moved onto gojson and measured against the Go side by side again at the layer that moved:
+2,880 generated answers decoded into each of the 18 records and lists of them (fields
+present, missing, null, of the wrong type, keys in other cases and given twice, broken
+UTF-8, lone surrogates, out-of-range numbers, cut and trailing text) and 400 request bodies
+written: every value filled, error and body identical. The copy it replaced started a list
+given twice afresh where Go fills the first's elements; gojson does as Go does.
+
+Before that, its own copy was measured against the Go on 1,180 scripted calls (every method; ordinary answers, every
 status the package treats apart, broken, cut and closed connections, a dead port, odd JSON
 grammar and types, invalid UTF-8, deep nesting, odd paths, redirects, paging) and 9 sign-ins
 through a stand-in git: the 1,138 requests the server received are identical, and so is
@@ -77,6 +87,15 @@ Go's nanoseconds.
 ## Testing
 
 `go test ./...` and `cargo test`, against scripted local servers; no Forgejo is reached.
+
+The side-by-side comparison of decoding and writing JSON is kept in the repository and runs
+only when `CMP_DIR` names an empty folder: the Go writes the cases and its results there, then
+the Rust decodes and writes the same and prints every difference.
+
+```text
+CMP_DIR=<folder> go test -run TestCompareJSON .
+CMP_DIR=<folder> cargo test compare_json -- --nocapture
+```
 
 ## Shipping
 
