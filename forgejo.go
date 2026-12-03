@@ -297,6 +297,11 @@ type Job struct {
 	HTMLURL string   `json:"html_url"`
 	TaskID  int64    `json:"task_id"`
 	Steps   []Step   `json:"steps"`
+	// Outputs are the job-level outputs its current task (TaskID) set, by name: empty for a
+	// job with no task yet, one whose task set none, or a Forgejo from before it gave them
+	// (nelsong6/forgejo-source, FORGEJO-75). A rerun's new task starts with none. The one
+	// the strip reads is `delivered`, what the job says it delivered (SO-4).
+	Outputs map[string]string `json:"outputs"`
 }
 
 // Jobs lists a run's jobs; runID is its API id, not its number.
