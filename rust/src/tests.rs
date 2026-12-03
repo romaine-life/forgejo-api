@@ -1,0 +1,491 @@
+//! The Go package's tests, carried over one for one on a small scripted server, and tests of
+//! what the crate keeps of Go itself (its JSON decoder and encoder, its RFC 3339 parser,
+//! its URL escaping, the credential helper's output).
+
+use super::*;
+use std::io::{BufRead, BufReader};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+
+/// A request the server received.
+#[derive(Clone, Debug, Default)]
+struct Req {
+    #[allow(dead_code)]
+    method: String,
+    uri: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Req {
+    fn header(&self, name: &str) -> String {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default()
+    }
+    fn path(&self) -> &str {
+        self.uri.split('?').next().unwrap_or("")
+    }
+    fn query(&self, key: &str) -> String {
+        let q = self.uri.split_once('?').map(|(_, q)| q).unwrap_or("");
+        q.split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v.to_string())
+            .unwrap_or_default()
+    }
+}
+
+type Handler = Arc<dyn Fn(&Req) -> (u16, String) + Send + Sync>;
+
+/// A scripted HTTP/1.1 server on a loopback port, answering each request with the
+/// handler's status and body, keeping connections open as Go's test server does.
+fn serve(handler: impl Fn(&Req) -> (u16, String) + Send + Sync + 'static) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let handler: Handler = Arc::new(handler);
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(conn) = conn else { return };
+            let handler = handler.clone();
+            std::thread::spawn(move || answer(conn, handler));
+        }
+    });
+    base
+}
+
+fn answer(conn: TcpStream, handler: Handler) {
+    let mut reader = BufReader::new(conn.try_clone().unwrap());
+    let mut conn = conn;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        let mut parts = line.split_whitespace();
+        let mut req = Req {
+            method: parts.next().unwrap_or("").to_string(),
+            uri: parts.next().unwrap_or("").to_string(),
+            ..Req::default()
+        };
+        loop {
+            let mut h = String::new();
+            if reader.read_line(&mut h).unwrap_or(0) == 0 {
+                return;
+            }
+            let h = h.trim_end();
+            if h.is_empty() {
+                break;
+            }
+            if let Some((k, v)) = h.split_once(':') {
+                req.headers
+                    .push((k.trim().to_string(), v.trim().to_string()));
+            }
+        }
+        let len: usize = req.header("Content-Length").parse().unwrap_or(0);
+        req.body = vec![0; len];
+        if reader.read_exact(&mut req.body).is_err() {
+            return;
+        }
+        let (status, body) = handler(&req);
+        let head = format!(
+            "HTTP/1.1 {status} {}\r\nContent-Length: {}\r\n\r\n",
+            reason(status),
+            body.len()
+        );
+        if conn
+            .write_all(head.as_bytes())
+            .and_then(|_| conn.write_all(body.as_bytes()))
+            .is_err()
+        {
+            return;
+        }
+    }
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        204 => "No Content",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        409 => "Conflict",
+        416 => "Requested Range Not Satisfiable",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        _ => "",
+    }
+}
+
+/// A client of `base` with one attempt per call, as Go's tests use the test server's own
+/// client, which doesn't retry.
+fn client(base: &str, token: &str) -> Client {
+    Client {
+        base: base.to_string(),
+        token: token.to_string(),
+        http: netclient::Client::new(netclient::Options {
+            no_retry: true,
+            ..netclient::Options::default()
+        }),
+    }
+}
+
+#[test]
+fn job_log_reads_as_a_running_job_grows() {
+    let seen = Arc::new(Mutex::new(Req::default()));
+    let s = seen.clone();
+    let base = serve(move |r| {
+        *s.lock().unwrap() = r.clone();
+        assert_eq!(r.header("Authorization"), "token t", "signed in as");
+        if r.header("Range") == "bytes=100-" {
+            return (416, String::new());
+        }
+        (200, "lines\n".to_string())
+    });
+    let c = client(&base, "t");
+    let last = || seen.lock().unwrap().clone();
+    let got = c.job_log("o/r", 7, 0).unwrap();
+    assert_eq!(
+        (
+            got.as_slice(),
+            last().header("Range").as_str(),
+            last().uri.as_str()
+        ),
+        (&b"lines\n"[..], "", "/repos/o/r/actions/jobs/7/logs"),
+        "from the start"
+    );
+    assert!(
+        c.job_log("o/r", 7, 100).unwrap().is_empty(),
+        "nothing new is no bytes, not an error"
+    );
+    assert_eq!(c.step_log("o/r", 7, 6).unwrap(), b"lines\n");
+    assert_eq!(
+        last().uri,
+        "/repos/o/r/actions/jobs/7/logs?step=6",
+        "a step"
+    );
+    // A rerun keeps each attempt's log; one is read by its number.
+    assert_eq!(c.attempt_log("o/r", 7, 1, -1).unwrap(), b"lines\n");
+    assert_eq!(
+        last().uri,
+        "/repos/o/r/actions/jobs/7/logs?attempt=1",
+        "an attempt"
+    );
+    c.attempt_log("o/r", 7, 2, 6).unwrap();
+    assert_eq!(
+        last().uri,
+        "/repos/o/r/actions/jobs/7/logs?attempt=2&step=6",
+        "an attempt's step"
+    );
+}
+
+#[test]
+fn job_log_tells_no_log_from_a_failed_read() {
+    for (status, body, no_log, says) in [
+        (
+            404,
+            r#"{"message":"job has not been executed yet"}"#,
+            true,
+            "job has not been executed yet",
+        ),
+        (
+            404,
+            r#"{"message":"logs have expired"}"#,
+            true,
+            "logs have expired",
+        ),
+        (
+            500,
+            r#"{"message":"open logs for task 4357: dbfs open \"actions_log/\": file does not exist"}"#,
+            true,
+            "no log: Forgejo never stored one for it",
+        ),
+        (
+            500,
+            r#"{"message":"database is down"}"#,
+            false,
+            "database is down",
+        ),
+        (
+            403,
+            r#"{"message":"token lacks scope"}"#,
+            false,
+            "token lacks scope",
+        ),
+    ] {
+        let base = serve(move |_| (status, body.to_string()));
+        let err = client(&base, "").job_log("o/r", 7, 0).unwrap_err();
+        let text = err.to_string();
+        assert!(
+            (err.kind() == Kind::NoLog) == no_log && text.contains(says) && !text.contains("dbfs"),
+            "{status} {body}: {text}"
+        );
+    }
+}
+
+#[test]
+fn merge_binds_the_checked_head_and_refuses_a_concurrent_push() {
+    let merged = Arc::new(Mutex::new(false));
+    let m = merged.clone();
+    let base = serve(move |r| {
+        let input: Value = serde_json::from_slice(&r.body).expect("invalid merge body");
+        assert!(
+            input.get("merge_when_checks_succeed").is_none(),
+            "a scheduled merge ignores the head and waits for an event that may never come"
+        );
+        if input["head_commit_id"] != "new-head" {
+            return (409, String::new());
+        }
+        *m.lock().unwrap() = true;
+        (204, String::new())
+    });
+    let c = client(&base, "");
+    assert!(
+        c.merge("o/r", 1, "old-head", false).is_err() && !*merged.lock().unwrap(),
+        "a new unchecked head was merged"
+    );
+    assert!(
+        c.merge("o/r", 1, "new-head", false).is_ok() && *merged.lock().unwrap(),
+        "verified head was not sent to the merge API"
+    );
+}
+
+#[test]
+fn merge_names_a_refusal_to_try_later() {
+    let message = Arc::new(Mutex::new("Please try again later".to_string()));
+    let m = message.clone();
+    let base = serve(move |_| {
+        (
+            405,
+            json!({ "message": *m.lock().unwrap() }).to_string() + "\n",
+        )
+    });
+    let c = client(&base, "");
+    let err = c.merge("o/r", 1, "head", false).unwrap_err();
+    assert_eq!(err.kind(), Kind::TryLater, "got {err}");
+    *message.lock().unwrap() = "Not all required status checks successful".to_string();
+    let err = c.merge("o/r", 1, "head", false).unwrap_err();
+    assert_ne!(
+        err.kind(),
+        Kind::TryLater,
+        "a lasting refusal read as a passing one: {err}"
+    );
+}
+
+#[test]
+fn no_answer_is_unreachable() {
+    let base = serve(|_| (502, String::new()));
+    let err = client(&base, "").request("GET", "/x", None).unwrap_err();
+    assert_eq!(err.kind(), Kind::Unreachable, "a 502 from the proxy: {err}");
+    // A port nothing listens on.
+    let closed = {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", l.local_addr().unwrap())
+    };
+    let err = client(&closed, "").request("GET", "/x", None).unwrap_err();
+    assert_eq!(err.kind(), Kind::Unreachable, "no connection: {err}");
+}
+
+#[test]
+fn has_workflows_looks_in_every_folder_forgejo_runs() {
+    for (name, dirs, want) in [
+        ("none", vec![], false),
+        (
+            "forgejo",
+            vec![(".forgejo/workflows", r#"[{"name":"ci.yml"}]"#)],
+            true,
+        ),
+        (
+            "gitea",
+            vec![(".gitea/workflows", r#"[{"name":"ci.yaml"}]"#)],
+            true,
+        ),
+        (
+            "github",
+            vec![(".github/workflows", r#"[{"name":"ci.yml"}]"#)],
+            true,
+        ),
+        (
+            "not a workflow",
+            vec![(".forgejo/workflows", r#"[{"name":"README.md"}]"#)],
+            false,
+        ),
+    ] {
+        let base = serve(move |r| {
+            assert_eq!(r.query("ref"), "abc", "read at {}", r.uri);
+            let dir = r.path().trim_start_matches("/repos/o/r/contents/");
+            match dirs.iter().find(|(d, _)| *d == dir) {
+                Some((_, body)) => (200, body.to_string()),
+                None => (404, String::new()),
+            }
+        });
+        assert_eq!(
+            client(&base, "").has_workflows("o/r", "abc").unwrap(),
+            want,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn run_finds_a_run_by_its_number() {
+    let base = serve(|r| {
+        assert_eq!(r.path(), "/repos/o/r/actions/runs");
+        if r.query("run_number") == "257" {
+            return (
+                200,
+                r#"{"workflow_runs":[{"status":"failure"}]}"#.to_string(),
+            );
+        }
+        (200, r#"{"workflow_runs":[]}"#.to_string())
+    });
+    let c = client(&base, "");
+    assert_eq!(c.run("o/r", 257).unwrap().status, "failure");
+    assert_eq!(c.run("o/r", 258).unwrap().id, 0, "no such run");
+}
+
+#[test]
+fn has_workflows_reports_a_failed_read() {
+    let base = serve(|_| (500, String::new()));
+    assert!(
+        client(&base, "").has_workflows("o/r", "abc").is_err(),
+        "a 500 read as no workflows"
+    );
+}
+
+// What the crate keeps of Go itself.
+
+#[test]
+fn answers_decode_as_go_decodes_them() {
+    // Keys in any case, the later winning; unknown keys skipped; null changing nothing but
+    // a list or pointer, which it empties.
+    let body = br#"{"NUMBER": 3, "number": 4, "Title": "t", "labels": null, "head": {"Ref": "b"}, "extra": [1], "draft": null}"#;
+    let (pr, err) = gojson::decode::<Pr>(body, "forgejo.PR");
+    assert_eq!(err, None);
+    assert_eq!(
+        (
+            pr.number,
+            pr.title.as_str(),
+            pr.head.r#ref.as_str(),
+            pr.labels.len()
+        ),
+        (4, "t", "b", 0)
+    );
+    let (ev, err) = gojson::decode::<TimelineEvent>(
+        br#"{"label": {"id": 1}, "label": null}"#,
+        "forgejo.TimelineEvent",
+    );
+    assert_eq!((ev.label, err), (None, None));
+    // The first mismatch is the error, worded as Go words it, and decoding goes on.
+    let (pr, err) = gojson::decode::<Pr>(
+        br#"{"number": "x", "head": {"sha": 5}, "title": "kept"}"#,
+        "forgejo.PR",
+    );
+    assert_eq!(pr.title, "kept");
+    assert_eq!(
+        err.as_deref(),
+        Some("json: cannot unmarshal string into Go struct field PR.number of type int")
+    );
+    let (_, err) = gojson::decode::<Pr>(br#"{"head": {"sha": 5}}"#, "forgejo.PR");
+    assert_eq!(
+        err.as_deref(),
+        Some("json: cannot unmarshal number into Go struct field .head.sha of type string")
+    );
+    let (_, err) = gojson::decode::<Vec<Pr>>(br#"{"a": 1}"#, "[]forgejo.PR");
+    assert_eq!(
+        err.as_deref(),
+        Some("json: cannot unmarshal object into Go value of type []forgejo.PR")
+    );
+    let (_, err) = gojson::decode::<Pr>(br#"{"number": 1.5}"#, "forgejo.PR");
+    assert_eq!(
+        err.as_deref(),
+        Some("json: cannot unmarshal number 1.5 into Go struct field PR.number of type int")
+    );
+    // Only the first value is read; an empty body is EOF.
+    assert_eq!(
+        gojson::decode::<Label>(br#"{"name": "q"} trailing"#, "forgejo.Label")
+            .0
+            .name,
+        "q"
+    );
+    assert_eq!(
+        gojson::decode::<Label>(b"", "forgejo.Label").1.as_deref(),
+        Some("EOF")
+    );
+    assert_eq!(
+        gojson::decode::<Label>(b"{\"name\":", "forgejo.Label")
+            .1
+            .as_deref(),
+        Some("unexpected EOF")
+    );
+}
+
+#[test]
+fn bodies_are_written_as_go_writes_a_map() {
+    let body = json!({ "title": "a <b> & c", "Do": "squash", "base": "main" });
+    assert_eq!(
+        String::from_utf8(gojson::encode(&body)).unwrap(),
+        // Go's escapes, built here so the expectation reads plainly.
+        r#"{"Do":"squash","base":"main","title":"a <b> & c"}"#
+            .replace('<', &format!("{}u003c", char::from(92)))
+            .replace('>', &format!("{}u003e", char::from(92)))
+            .replace('&', &format!("{}u0026", char::from(92)))
+    );
+}
+
+#[test]
+fn times_read_as_go_reads_rfc_3339() {
+    for (s, want) in [
+        ("2026-12-03T10:00:00Z", 1_796_292_000),
+        ("2026-12-03T02:00:00-08:00", 1_796_292_000),
+        ("2026-12-03T2:00:00-08:00", 1_796_292_000),
+        ("2026-12-03T10:00:00.999Z", 1_796_292_000),
+        ("1969-12-31T23:59:59.5Z", -1),
+        ("2026-02-29T10:00:00Z", 0),
+        ("2026-12-03 10:00:00Z", 0),
+        ("2026-12-03T10:00:00", 0),
+        ("2026-12-03T24:00:00Z", 0),
+        ("", 0),
+    ] {
+        assert_eq!(unix(s), want, "{s}");
+    }
+    assert_eq!(unix(" 2026-12-03T10:00:00Z\n"), 1_796_292_000, "trimmed");
+}
+
+#[test]
+fn paths_escape_as_go_escapes_them() {
+    assert_eq!(query_escape("a b/c?d&e=f~g"), "a+b%2Fc%3Fd%26e%3Df~g");
+    assert_eq!(
+        path_escape("a b/c?d&e=f:g@h;i,j"),
+        "a%20b%2Fc%3Fd&e=f:g@h%3Bi%2Cj"
+    );
+    assert_eq!(query_escape("é"), "%C3%A9");
+}
+
+#[test]
+fn the_token_is_the_last_password_line() {
+    assert_eq!(
+        token_from(b"protocol=https\nhost=h\nusername=u\npassword=p1\r\npassword=p2\n"),
+        "p2"
+    );
+    assert_eq!(token_from(b"protocol=https\n"), "");
+    let mut long = b"password=a\n".to_vec();
+    long.extend(vec![b'x'; 70_000]);
+    long.extend(b"\npassword=b\n");
+    assert_eq!(
+        token_from(&long),
+        "a",
+        "Go's scanner stops at a line longer than 64 KiB"
+    );
+}
+
+#[test]
+fn take_up_branches_are_deps_and_a_run_id() {
+    assert!(is_take_up_branch("deps/123"));
+    assert!(!is_take_up_branch("deps/"));
+    assert!(!is_take_up_branch("deps/12a"));
+    assert!(!is_take_up_branch("x/deps/1"));
+}

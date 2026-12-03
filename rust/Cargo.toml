@@ -1,0 +1,17 @@
+[package]
+name = "forgejo-api"
+version = "0.1.0"
+edition = "2024"
+description = "A small client for the home Forgejo's API, as the Go package forgejo.romaine.life/romaine-life/forgejo-api is"
+license = "MIT"
+repository = "https://forgejo.romaine.life/romaine-life/forgejo-api"
+publish = false
+
+[lib]
+name = "forgejo"
+
+[dependencies]
+netclient = { git = "https://forgejo.romaine.life/romaine-life/netclient", tag = "v0.1.2" }
+serde = { version = "1.0.229", features = ["derive"] }
+# An answer's keys in the order it gives them, as Go's decoder reads them.
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
