@@ -347,6 +347,56 @@ fn run_finds_a_run_by_its_number() {
     assert_eq!(c.run("o/r", 258).unwrap().id, 0, "no such run");
 }
 
+/// A job's outputs, as Forgejo gives them on its job object (FORGEJO-75); a job without
+/// them, a Forgejo from before them included, reads as none.
+#[test]
+fn jobs_carry_their_outputs() {
+    let base = serve(|r| {
+        match r.path() {
+        "/repos/o/r/actions/runs/900/jobs" => (
+            200,
+            r#"[
+                {"id":1,"name":"deliver","status":"success","task_id":11,"outputs":{"delivered":"published v1.2.3","note":"a\nb"}},
+                {"id":2,"name":"check","status":"success","task_id":12,"outputs":{}},
+                {"id":3,"name":"later","status":"waiting","task_id":0,"outputs":null},
+                {"id":4,"name":"old forgejo","status":"success","task_id":14}]"#
+                .to_string(),
+        ),
+        "/repos/o/r/actions/jobs/1" => (
+            200,
+            r#"{"id":1,"name":"deliver","status":"success","outputs":{"delivered":"applied"},"steps":[]}"#
+                .to_string(),
+        ),
+        p => panic!("read {p}"),
+    }
+    });
+    let c = client(&base, "");
+    let jobs = c.jobs("o/r", 900).unwrap();
+    assert_eq!(jobs.len(), 4);
+    let want: std::collections::BTreeMap<String, String> = [
+        ("delivered".to_string(), "published v1.2.3".to_string()),
+        ("note".to_string(), "a\nb".to_string()),
+    ]
+    .into();
+    assert_eq!(jobs[0].outputs.as_ref(), Some(&want));
+    for j in &jobs[1..] {
+        assert!(
+            j.outputs.as_ref().is_none_or(|o| o.is_empty()),
+            "job {} has outputs {:?}",
+            j.id,
+            j.outputs
+        );
+    }
+    let job = c.job("o/r", 1).unwrap();
+    assert_eq!(
+        job.outputs
+            .as_ref()
+            .and_then(|o| o.get("delivered"))
+            .map(String::as_str),
+        Some("applied")
+    );
+}
+
 #[test]
 fn has_workflows_reports_a_failed_read() {
     let base = serve(|_| (500, String::new()));

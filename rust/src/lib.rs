@@ -1077,6 +1077,9 @@ go_struct! {
         pub html_url: String = "html_url" as "string",
         pub task_id: i64 = "task_id" as "int64",
         pub steps: Vec<Step> = "steps" as "[]forgejo.Step",
+        /// The job-level outputs its current task set, by name (FORGEJO-75); Go's nil map,
+        /// for none given, is `None`. The strip reads `delivered` (SO-4).
+        pub outputs: Option<std::collections::BTreeMap<String, String>> = "outputs" as "map[string]string",
     }
 }
 
