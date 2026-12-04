@@ -66,8 +66,14 @@ var ErrNotFound = errors.New("not found")
 // answering for it while it starts.
 var ErrUnreachable = errors.New("Forgejo isn't answering")
 
+// ErrRedirected is Forgejo answering a write with a redirect: the repository the path names
+// has moved (a transfer or rename leaves a 301 at its old address). Go's client would follow
+// it as a GET, a read that answers 2xx and writes nothing, so a write never follows one.
+var ErrRedirected = errors.New("a write is not sent through a redirect: name the repository by its new address")
+
 // Do calls method path (relative to /api/v1) with body as JSON and decodes the reply
-// into out when it is not nil.
+// into out when it is not nil. A write (any method but GET and HEAD) answered with a redirect
+// fails with ErrRedirected.
 func (c *Client) Do(method, path string, body, out any) error {
 	var rd io.Reader
 	if body != nil {
@@ -86,11 +92,21 @@ func (c *Client) Do(method, path string, body, out any) error {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.HTTP.Do(req)
+	hc := c.HTTP
+	write := method != http.MethodGet && method != http.MethodHead
+	if write {
+		stay := *c.HTTP
+		stay.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		hc = &stay
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	defer resp.Body.Close()
+	if write && resp.StatusCode/100 == 3 {
+		return fmt.Errorf("%s %s: %s to %s: %w", method, path, resp.Status, resp.Header.Get("Location"), ErrRedirected)
+	}
 	switch resp.StatusCode {
 	case http.StatusNotFound:
 		return fmt.Errorf("%s %s: %w", method, path, ErrNotFound)

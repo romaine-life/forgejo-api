@@ -47,6 +47,10 @@ pub enum Kind {
     /// A merge refused because the PR isn't mergeable right now (`ErrTryLater`): Forgejo is
     /// checking it against a base that just moved, or it conflicts.
     TryLater,
+    /// A write answered with a redirect (`ErrRedirected`): the repository the path names has
+    /// moved (a transfer or rename leaves a 301 at its old address). Followed, it would be a
+    /// GET, a read that answers 2xx and writes nothing, so a write never follows one.
+    Redirected,
     /// Anything else: another status, an answer that doesn't decode, a refused request.
     Other,
 }
@@ -56,6 +60,8 @@ pub const NOT_FOUND: &str = "not found";
 pub const UNREACHABLE: &str = "Forgejo isn't answering";
 pub const NO_LOG: &str = "no log";
 pub const TRY_LATER: &str = "not mergeable right now";
+pub const REDIRECTED: &str =
+    "a write is not sent through a redirect: name the repository by its new address";
 
 /// A failed call, worded as the Go package's error is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +103,9 @@ pub struct Client {
     pub base: String,
     pub token: String,
     pub http: netclient::Client,
+    /// What a write is sent with: one that follows no redirect (`Redirects::Never`), as the
+    /// Go package's `Do` sends one.
+    pub writes: netclient::Client,
 }
 
 /// The token git's credential helper printed: the last `password=` line, read as Go's
@@ -129,6 +138,10 @@ impl Client {
             base: format!("https://{HOST}/api/v1"),
             token,
             http: netclient::client().clone(),
+            writes: netclient::Client::new(netclient::Options {
+                redirects: netclient::Redirects::Never,
+                ..netclient::Options::default()
+            }),
         };
         if let Some(t) = std::env::var_os("FORGEJO_TOKEN").filter(|t| !t.is_empty()) {
             return Ok(client(t.to_string_lossy().into_owned()));
@@ -196,10 +209,20 @@ impl Client {
                 .header("Content-Type", "application/json")
                 .body(gojson::encode(body));
         }
-        let mut resp = self
-            .http
+        let write = method != "GET" && method != "HEAD";
+        let mut resp = if write { &self.writes } else { &self.http }
             .send(req)
             .map_err(|e| Error::new(Kind::Unreachable, format!("{UNREACHABLE}: {e}")))?;
+        if write && resp.status() / 100 == 3 {
+            return Err(Error::new(
+                Kind::Redirected,
+                format!(
+                    "{method} {path}: {} to {}: {REDIRECTED}",
+                    resp.status_line(),
+                    resp.header("Location").unwrap_or_default()
+                ),
+            ));
+        }
         match resp.status() {
             404 => {
                 return Err(Error::new(

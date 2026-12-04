@@ -89,9 +89,15 @@ fn answer(conn: TcpStream, handler: Handler) {
         if reader.read_exact(&mut req.body).is_err() {
             return;
         }
+        // A redirect's body is where it points.
         let (status, body) = handler(&req);
+        let (location, body) = if (300..400).contains(&status) {
+            (format!("Location: {body}\r\n"), String::new())
+        } else {
+            (String::new(), body)
+        };
         let head = format!(
-            "HTTP/1.1 {status} {}\r\nContent-Length: {}\r\n\r\n",
+            "HTTP/1.1 {status} {}\r\n{location}Content-Length: {}\r\n\r\n",
             reason(status),
             body.len()
         );
@@ -109,6 +115,7 @@ fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         204 => "No Content",
+        301 => "Moved Permanently",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
@@ -123,14 +130,53 @@ fn reason(status: u16) -> &'static str {
 /// A client of `base` with one attempt per call, as Go's tests use the test server's own
 /// client, which doesn't retry.
 fn client(base: &str, token: &str) -> Client {
+    let http = |redirects| {
+        netclient::Client::new(netclient::Options {
+            no_retry: true,
+            redirects,
+            ..netclient::Options::default()
+        })
+    };
     Client {
         base: base.to_string(),
         token: token.to_string(),
-        http: netclient::Client::new(netclient::Options {
-            no_retry: true,
-            ..netclient::Options::default()
-        }),
+        http: http(netclient::Redirects::Follow),
+        writes: http(netclient::Redirects::Never),
     }
+}
+
+// A repository that moved (a transfer to the ordos organization, a rename) answers its old
+// address with a 301. A write through it is refused before anything follows it, so it never
+// becomes the GET Go's client would send, which answers 2xx and writes nothing; a read still
+// follows it (MQ-25, ORD-23).
+#[test]
+fn a_write_through_a_moved_repository_is_refused_and_a_read_follows() {
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let s = seen.clone();
+    let base = serve(move |r| {
+        s.lock().unwrap().push(format!("{} {}", r.method, r.uri));
+        match r.uri.strip_prefix("/repos/romaine-life/x/") {
+            Some(rest) => (301, format!("/repos/ordos/x/{rest}")),
+            None => (200, r#"{"number":7}"#.to_string()),
+        }
+    });
+    let c = client(&base, "t");
+    let body = serde_json::json!({"Do": "squash"});
+    let err = c
+        .request("POST", "/repos/romaine-life/x/pulls/7/merge", Some(&body))
+        .unwrap_err();
+    assert_eq!(err.kind(), Kind::Redirected, "{err}");
+    assert!(
+        err.to_string().contains("/repos/ordos/x/pulls/7/merge"),
+        "{err}"
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec!["POST /repos/romaine-life/x/pulls/7/merge".to_string()]
+    );
+
+    let pr = c.pr("romaine-life/x", 7).unwrap();
+    assert_eq!(pr.number, 7);
 }
 
 #[test]
