@@ -12,7 +12,7 @@ name = "forgejo"
 
 [dependencies]
 # JSON read and written as Go's encoding/json does it (ATT-99).
-gojson = { git = "https://forgejo.romaine.life/ordos/gojson", tag = "v0.1.1" }
+gojson = { git = "https://forgejo.romaine.life/ordos/gojson", tag = "v0.1.0" }
 netclient = { git = "https://forgejo.romaine.life/ordos/netclient", tag = "v0.1.8" }
 serde = { version = "1.0.229", features = ["derive"] }
 # An answer's keys in the order it gives them, as Go's decoder reads them.
