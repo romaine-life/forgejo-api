@@ -2,9 +2,9 @@
 name = "forgejo-api"
 version = "0.1.0"
 edition = "2024"
-description = "A small client for the home Forgejo's API, as the Go package forgejo.romaine.life/romaine-life/forgejo-api is"
+description = "A small client for the home Forgejo's API, as the Go package forgejo.romaine.life/ordos/forgejo-api is"
 license = "MIT"
-repository = "https://forgejo.romaine.life/romaine-life/forgejo-api"
+repository = "https://forgejo.romaine.life/ordos/forgejo-api"
 publish = false
 
 [lib]
@@ -12,8 +12,8 @@ name = "forgejo"
 
 [dependencies]
 # JSON read and written as Go's encoding/json does it (ATT-99).
-gojson = { git = "https://forgejo.romaine.life/romaine-life/gojson", tag = "v0.1.0" }
-netclient = { git = "https://forgejo.romaine.life/romaine-life/netclient", tag = "v0.1.7" }
+gojson = { git = "https://forgejo.romaine.life/ordos/gojson", tag = "v0.1.1" }
+netclient = { git = "https://forgejo.romaine.life/ordos/netclient", tag = "v0.1.8" }
 serde = { version = "1.0.229", features = ["derive"] }
 # An answer's keys in the order it gives them, as Go's decoder reads them.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
