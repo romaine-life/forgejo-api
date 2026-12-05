@@ -1,6 +1,6 @@
 //! A small client for the home Forgejo's API (forgejo.romaine.life, nelsong6/forgejo): what the
 //! pr tools read and do to a pull request there, as the Go package
-//! `forgejo.romaine.life/romaine-life/forgejo-api` does. It signs in with the token git's
+//! `forgejo.romaine.life/ordos/forgejo-api` does. It signs in with the token git's
 //! credential helper holds for the host, the same credential git uses over HTTPS, so there is
 //! one sign-in to keep. Its calls go through netclient.
 //!

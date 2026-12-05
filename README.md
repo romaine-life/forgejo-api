@@ -1,10 +1,14 @@
 # forgejo-api
 
+> A library of [ordos](https://forgejo.romaine.life/ordos/ordos): ordos is its first consumer,
+> and what ordos needs decides a change here. Repositories outside ordos use it too, from
+> `forgejo.romaine.life/ordos/forgejo-api`; what they need comes second.
+
 A small client for the home Forgejo's API (forgejo.romaine.life): what the PR tools read and do to a
 pull request there, its CI runs and job logs, merges bound to the head that was checked, and the
 merge queue. It signs in with the token git's credential helper holds for the host, the same
 credential git uses over HTTPS, so there is one sign-in to keep. Its calls go through
-[netclient](https://forgejo.romaine.life/romaine-life/netclient).
+[netclient](https://forgejo.romaine.life/ordos/netclient).
 
 The package is still named `forgejo`; the repository is `forgejo-api` because `forgejo` is the
 Forgejo fork's (nelsong6/forgejo).
@@ -16,23 +20,23 @@ It was agent-tools' `forgejo` package until shared packages got repositories of 
 ## Using it
 
 ```text
-require forgejo.romaine.life/romaine-life/forgejo-api v0.1.0
+require forgejo.romaine.life/ordos/forgejo-api v0.1.0
 ```
 
 ```go
-import forgejo "forgejo.romaine.life/romaine-life/forgejo-api"
+import forgejo "forgejo.romaine.life/ordos/forgejo-api"
 
 client, err := forgejo.New()
 ```
 
 **Rust** (`forgejo-api`, library `forgejo`, by git tag): a Rust crate (`rust/`) beside the Go
-module with the same behavior, taken as [netclient](https://forgejo.romaine.life/romaine-life/netclient)
+module with the same behavior, taken as [netclient](https://forgejo.romaine.life/ordos/netclient)
 is. The Go goes when its last Go user has converted
 ([ATT-52](https://openproject.home.romaine.life/wp/ATT-52),
 [ATT-96](https://openproject.home.romaine.life/wp/ATT-96)).
 
 ```toml
-forgejo-api = { git = "https://forgejo.romaine.life/romaine-life/forgejo-api", tag = "v0.1.3" }
+forgejo-api = { git = "https://forgejo.romaine.life/ordos/forgejo-api", tag = "v0.1.3" }
 ```
 
 ```rust
@@ -55,7 +59,7 @@ match client.file(repo, "main", "Cargo.toml") {
 | a struct of the caller's own, decoded by `Get` | `go_struct!` (Go's decoding, below), or `Serde<T>` for plain serde |
 
 Answers decode as Go's `encoding/json` decoded them into the Go package's structs, through the
-shared [gojson](https://forgejo.romaine.life/romaine-life/gojson) crate (the `gojson` and
+shared [gojson](https://forgejo.romaine.life/ordos/gojson) crate (the `gojson` and
 `goscan` modules keep the names this crate gave its own copy until
 [ATT-96](https://openproject.home.romaine.life/wp/ATT-96)): Go's scanner and its error wording, a key matched exactly or in any case and the
 later of two winning, a null changing nothing but emptying a list or `Option`, the first

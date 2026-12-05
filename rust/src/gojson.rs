@@ -1,6 +1,6 @@
 //! JSON read and written as Go's `encoding/json` reads and writes it, so the crate's records
 //! decode exactly as the Go package's structs do. The work is the shared gojson crate's
-//! (romaine-life/gojson, ATT-99); this module keeps the names the crate has always given it:
+//! (ordos/gojson, ATT-99); this module keeps the names the crate has always given it:
 //!
 //! - a key is matched to a field by its JSON name exactly or in any case, each key in the
 //!   order given, so the later of two wins;

@@ -18,7 +18,7 @@ import (
 	"regexp"
 	"strings"
 
-	"forgejo.romaine.life/romaine-life/netclient"
+	"forgejo.romaine.life/ordos/netclient"
 )
 
 // Host is the home Forgejo.
