@@ -17,9 +17,11 @@ pub mod escape;
 pub mod gojson;
 pub mod goscan;
 pub mod gotime;
+pub mod sets;
 
 pub use escape::{path_escape, query_escape};
 pub use gojson::{Decode, Serde};
+pub use sets::{Dependency, OutsideLink, SET_TOPIC, Set, SetMember};
 
 /// The home Forgejo.
 pub const HOST: &str = "forgejo.romaine.life";

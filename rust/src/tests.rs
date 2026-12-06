@@ -585,3 +585,220 @@ fn take_up_branches_are_deps_and_a_run_id() {
     assert!(!is_take_up_branch("deps/12a"));
     assert!(!is_take_up_branch("x/deps/1"));
 }
+
+/// A dependency as Forgejo lists one: an open pull request of repo unless said otherwise.
+fn dep(repo: &str, n: i64, state: &str, pull: bool) -> serde_json::Value {
+    let mut d = serde_json::json!({
+        "number": n, "state": state, "title": format!("{repo} {n}"),
+        "html_url": format!("https://forgejo.romaine.life/{repo}/pulls/{n}"),
+        "repository": {"full_name": repo},
+    });
+    if pull {
+        d["pull_request"] = serde_json::json!({"merged": false});
+    }
+    d
+}
+
+/// A scripted Forgejo of links: each "repo#n" with what it depends on and what depends on it,
+/// and the repositories carrying anvil-sets. Pages past the first are empty.
+fn links_server(
+    deps: Vec<(&'static str, Vec<serde_json::Value>)>,
+    blocks: Vec<(&'static str, Vec<serde_json::Value>)>,
+    sets: Vec<&'static str>,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let s = seen.clone();
+    let base = serve(move |r| {
+        s.lock().unwrap().push(format!("{} {}", r.method, r.uri));
+        let path = r.path().strip_prefix("/repos/").unwrap_or("");
+        if let Some(repo) = path.strip_suffix("/topics") {
+            let topics: Vec<&str> = if sets.contains(&repo) {
+                vec!["anvil-sets"]
+            } else {
+                vec![]
+            };
+            return (200, serde_json::json!({ "topics": topics }).to_string());
+        }
+        let parts: Vec<&str> = path.split('/').collect();
+        if parts.len() == 4 && parts[2] == "pulls" {
+            let repo = format!("{}/{}", parts[0], parts[1]);
+            return (200, serde_json::json!({"number": parts[3].parse::<i64>().unwrap(), "title": repo, "state": "open", "head": {"sha": format!("{repo}-head")}}).to_string());
+        }
+        if parts.len() == 5 && parts[2] == "issues" {
+            if r.query("page") != "1" {
+                return (200, "[]".into());
+            }
+            let id = format!("{}/{}#{}", parts[0], parts[1], parts[3]);
+            let table = if parts[4] == "dependencies" {
+                &deps
+            } else {
+                &blocks
+            };
+            let found = table
+                .iter()
+                .find(|(k, _)| *k == id)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
+            return (200, serde_json::Value::Array(found).to_string());
+        }
+        (404, String::new())
+    });
+    (base, seen)
+}
+
+// A set is the closure of the links both ways, across the repositories carrying anvil-sets:
+// an app depending on a library, and a tool depending on the same library, are one set from
+// any member; an issue, a closed pull request, one of the same repository and one of a
+// repository without anvil-sets join nothing, the last coming back as an outside link. Its
+// root is the member depending on no other, as anvil's is.
+#[test]
+fn a_set_is_the_closure_of_dependency_links_both_ways() {
+    let (base, _) = links_server(
+        vec![
+            (
+                "o/app#5",
+                vec![
+                    dep("o/lib", 2, "open", true),
+                    dep("o/lib", 9, "open", false), // an issue
+                    dep("o/old", 3, "closed", true),
+                    dep("o/app", 4, "open", true),   // a stack
+                    dep("o/plain", 8, "open", true), // no anvil-sets
+                ],
+            ),
+            ("o/tool#7", vec![dep("o/lib", 2, "open", true)]),
+        ],
+        vec![(
+            "o/lib#2",
+            vec![
+                dep("o/app", 5, "open", true),
+                dep("o/tool", 7, "open", true),
+            ],
+        )],
+        vec!["o/app", "o/lib", "o/tool"],
+    );
+    let c = client(&base, "t");
+    for (repo, n) in [("o/app", 5), ("o/lib", 2), ("o/tool", 7)] {
+        let pr = c.pr(repo, n).unwrap();
+        let (set, outside) = c.set(repo, &pr).unwrap();
+        let set = set.unwrap();
+        assert_eq!(
+            set.ids(),
+            vec!["o/app#5", "o/lib#2", "o/tool#7"],
+            "from {repo}"
+        );
+        assert_eq!(set.root().id(), "o/lib#2");
+        assert_eq!(set.member("o/app#5").unwrap().upstream, vec!["o/lib#2"]);
+        assert_eq!(set.member("o/tool#7").unwrap().upstream, vec!["o/lib#2"]);
+        assert_eq!(set.member("o/tool#7").unwrap().pr.head.sha, "o/tool-head");
+        assert_eq!(
+            outside,
+            vec![OutsideLink {
+                from: "o/app#5".into(),
+                to: "o/plain#8".into(),
+                from_outside: false
+            }]
+        );
+        assert!(
+            outside[0]
+                .held()
+                .starts_with("depends on o/plain#8, whose repository lacks anvil-sets")
+        );
+    }
+}
+
+#[test]
+fn a_pull_request_with_no_links_is_in_no_set() {
+    let (base, _) = links_server(vec![], vec![], vec!["o/app"]);
+    let c = client(&base, "t");
+    let pr = c.pr("o/app", 1).unwrap();
+    assert_eq!(c.set("o/app", &pr).unwrap(), (None, vec![]));
+}
+
+#[test]
+fn a_set_holding_two_pull_requests_of_one_repository_is_refused() {
+    let (base, _) = links_server(
+        vec![(
+            "o/app#5",
+            vec![dep("o/lib", 2, "open", true), dep("o/lib", 3, "open", true)],
+        )],
+        vec![],
+        vec!["o/app", "o/lib"],
+    );
+    let c = client(&base, "t");
+    let pr = c.pr("o/app", 5).unwrap();
+    let err = c.set("o/app", &pr).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "o/lib#3 and o/lib#2 are both in o/app#5's set: a set holds one pull request per repository"
+    );
+}
+
+// Dependencies turned off answer 404: no links, not a failure.
+#[test]
+fn a_repository_without_dependencies_has_none() {
+    let base = serve(|_| (404, String::new()));
+    let c = client(&base, "t");
+    assert!(c.dependencies("o/app", 1).unwrap().is_empty());
+    assert!(c.blocks("o/app", 1).unwrap().is_empty());
+}
+
+// The link is written on the pull request that depends, naming the one it depends on by its
+// repository's owner and name and its number, as Forgejo's IssueMeta.
+#[test]
+fn a_dependency_is_added_and_removed_on_the_pull_request_that_depends() {
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let s = seen.clone();
+    let base = serve(move |r| {
+        s.lock().unwrap().push(format!(
+            "{} {} {}",
+            r.method,
+            r.uri,
+            String::from_utf8_lossy(&r.body)
+        ));
+        (201, "{}".into())
+    });
+    let c = client(&base, "t");
+    c.add_dependency("o/app", 5, "ordos/lib", 2).unwrap();
+    c.remove_dependency("o/app", 5, "ordos/lib", 2).unwrap();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            r#"POST /repos/o/app/issues/5/dependencies {"index":2,"owner":"ordos","repo":"lib"}"#
+                .to_string(),
+            r#"DELETE /repos/o/app/issues/5/dependencies {"index":2,"owner":"ordos","repo":"lib"}"#
+                .to_string(),
+        ]
+    );
+    assert!(c.add_dependency("o/app", 5, "lib", 2).is_err());
+}
+
+// The set read against the live Forgejo, every repository counted as carrying anvil-sets: the
+// pull request FORGEJO_SET_LIVE names ("owner/name#n"), printed with its set. Run by hand
+// (MQ-27's proof on a pair of throwaway pull requests): FORGEJO_SET_LIVE=o/r#n cargo test
+// live_set -- --ignored --nocapture.
+#[test]
+#[ignore]
+fn live_set() {
+    let Ok(at) = std::env::var("FORGEJO_SET_LIVE") else {
+        return;
+    };
+    let (repo, n) = at.split_once('#').unwrap();
+    let c = Client::new().unwrap();
+    let pr = c.pr(repo, n.parse().unwrap()).unwrap();
+    let (set, outside) = c.set_in(repo, &pr, &mut |_| true).unwrap();
+    let set = set.expect("a set");
+    println!("set of {at}: {:?}, root {}", set.ids(), set.root().id());
+    for m in &set.members {
+        println!(
+            "  {} head {} upstream {:?}",
+            m.id(),
+            m.pr.head.sha,
+            m.upstream
+        );
+    }
+    println!("outside: {outside:?}");
+    println!(
+        "topic-read set: {:?}",
+        c.set(repo, &pr).unwrap().0.map(|s| s.ids())
+    );
+}

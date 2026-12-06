@@ -88,6 +88,21 @@ can overflow the caller's stack when it is dropped, which Go's collector never d
 `Runs`' `since` as a `SystemTime` has Windows' 100 ns resolution, so pass a `Moment` for
 Go's nanoseconds.
 
+## Sets
+
+Pull requests of different repositories that land as one (a set,
+[MQ-13](https://openproject.home.romaine.life/wp/MQ-13),
+[MQ-27](https://openproject.home.romaine.life/wp/MQ-27)) are declared with Forgejo's own issue
+dependencies, which cross repositories: the pull request that needs another depends on it. The
+Rust crate reads and writes them (`rust/src/sets.rs`); the Go package doesn't, since its last
+users (anvil) keep their own:
+
+| Call | What it does |
+| --- | --- |
+| `dependencies(repo, n)`, `blocks(repo, n)` | What pull request `n` depends on, and what depends on it; none where dependencies are turned off. |
+| `add_dependency(repo, n, on_repo, on)`, `remove_dependency(...)` | Makes `n` depend on `on_repo`'s `on`, or takes the link away. Forgejo refuses a link already there or one making a cycle. |
+| `set(repo, &pr)`, `set_in(repo, &pr, in_sets)` | The set `pr` is in, read as anvil reads it (merge-queue's `Client.Set`): the closure of the links both ways over open pull requests of repositories carrying `anvil-sets` (`SET_TOPIC`), one per repository, its `root()` the first by repository that depends on no other; and the links it didn't follow to a repository without the topic. |
+
 ## Testing
 
 `go test ./...` and `cargo test`, against scripted local servers; no Forgejo is reached.
