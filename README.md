@@ -100,17 +100,6 @@ users (anvil) keep their own:
 
 `cargo test`, against scripted local servers; no Forgejo is reached.
 
-The side-by-side comparison of decoding and writing JSON runs only when `CMP_DIR` names an
-empty folder: the Go writes the cases and its results there, then the Rust decodes and writes
-the same and prints every difference. The Go's recorder is `compare_test.go` at v0.1.9, run
-in a checkout of that tag:
-
-```text
-git worktree add ../forgejo-api-go v0.1.9
-(cd ../forgejo-api-go && CMP_DIR=<folder> go test -run TestCompareJSON .)
-CMP_DIR=<folder> cargo test compare_json -- --nocapture
-```
-
 ## Shipping
 
 A library: the `release-module` topic tags each merge that changes the code, and a user takes
