@@ -32,6 +32,37 @@ pub const QUEUE_LABEL: &str = "queue";
 /// The commit status context merge-queue says where a pull request is, or why it stopped, in.
 pub const QUEUE_CONTEXT: &str = "merge-queue";
 
+/// merge-queue is being renamed anvil (MQ-41): its label `anvil`, its contexts `anvil` and
+/// `anvil / ...`, its Forgejo user `anvil`. Every reader takes both names before anvil
+/// writes the new ones, so these say whether a name is anvil's under either.
+pub const NEW_QUEUE_LABEL: &str = "anvil";
+
+/// Whether a label hands its pull request to anvil: `queue` or `anvil`.
+pub fn is_queue_label(name: &str) -> bool {
+    name == QUEUE_LABEL || name == NEW_QUEUE_LABEL
+}
+
+/// Whether `got` is anvil's status context `want` (given by its merge-queue name), under its
+/// old name or its new one: `merge-queue / group` is also `anvil / group`.
+pub fn is_queue_context(got: &str, want: &str) -> bool {
+    got == want
+        || want
+            .strip_prefix("merge-queue")
+            .is_some_and(|rest| got.strip_prefix("anvil") == Some(rest))
+}
+
+/// Whether a Forgejo login is anvil's own user, `merge-queue` or `anvil`.
+pub fn is_queue_user(login: &str) -> bool {
+    login == "merge-queue" || login == "anvil"
+}
+
+/// What anvil said after its own name, in a comment or a description that starts with it
+/// (`merge-queue ...` or `anvil ...`); None for text that doesn't.
+pub fn queue_said(text: &str) -> Option<&str> {
+    text.strip_prefix("merge-queue ")
+        .or_else(|| text.strip_prefix("anvil "))
+}
+
 /// What kind of failure an [`Error`] is, as the Go package's sentinel errors tell them apart
 /// (`errors.Is(err, forgejo.ErrNotFound)` is `err.kind() == Kind::NotFound`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -639,13 +670,26 @@ impl Client {
         self.get(&format!("/orgs/{}/actions/runners/jobs", path_escape(org)))
     }
 
-    /// Lists the open pull requests carrying merge-queue's label, in every repo the token's
-    /// user can see.
+    /// Lists the open pull requests carrying anvil's label, under either name, in every repo
+    /// the token's user can see. The label filter is only a hint: Forgejo drops a label name
+    /// no repository has and answers with every open pull request, so each one's labels are
+    /// checked here.
     pub fn queued_prs(&self) -> Result<Vec<Issue>, Error> {
-        self.pages(&format!(
-            "/repos/issues/search?type=pulls&state=open&labels={}",
-            query_escape(QUEUE_LABEL)
-        ))
+        let mut found: Vec<Issue> = Vec::new();
+        for label in [QUEUE_LABEL, NEW_QUEUE_LABEL] {
+            let some: Vec<Issue> = self.pages(&format!(
+                "/repos/issues/search?type=pulls&state=open&labels={}",
+                query_escape(label)
+            ))?;
+            for i in some {
+                if i.labels.iter().any(|l| is_queue_label(&l.name))
+                    && !found.iter().any(|f| f.html_url == i.html_url)
+                {
+                    found.push(i);
+                }
+            }
+        }
+        Ok(found)
     }
 
     /// When the queue label was last added to pull request `n`, which is its place in its
@@ -656,7 +700,7 @@ impl Client {
         for e in events {
             if e.r#type == "label"
                 && e.body == "1"
-                && e.label.as_ref().is_some_and(|l| l.name == QUEUE_LABEL)
+                && e.label.as_ref().is_some_and(|l| is_queue_label(&l.name))
             {
                 since = since.max(unix(&e.created));
             }
@@ -1187,6 +1231,7 @@ go_struct! {
         pub number: i64 = "number" as "int",
         pub title: String = "title" as "string",
         pub html_url: String = "html_url" as "string",
+        pub labels: Vec<Label> = "labels" as "[]forgejo.Label",
         pub repository: IssueRepository = "repository" as r#"struct { FullName string "json:\"full_name\"" }"#,
         pub pull_request: IssuePullRequest = "pull_request" as r#"struct { Draft bool "json:\"draft\"" }"#,
     }

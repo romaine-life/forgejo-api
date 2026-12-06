@@ -1032,3 +1032,17 @@ fn live_worlds() {
     let w = c.worlds().unwrap();
     println!("worlds read in {:?}: {w:?}", at.elapsed());
 }
+
+// merge-queue is being renamed anvil (MQ-41): both names are anvil's until the old go.
+#[test]
+fn anvil_names_read_beside_merge_queues() {
+    assert!(is_queue_label("queue") && is_queue_label("anvil") && !is_queue_label("anvil-sets"));
+    assert!(is_queue_context("merge-queue", QUEUE_CONTEXT) && is_queue_context("anvil", QUEUE_CONTEXT));
+    assert!(is_queue_context("anvil / group", "merge-queue / group"));
+    assert!(is_queue_context("anvil / delivery", "merge-queue / delivery"));
+    assert!(!is_queue_context("anvil / group", QUEUE_CONTEXT) && !is_queue_context("anvil", "merge-queue / group"));
+    assert!(is_queue_user("merge-queue") && is_queue_user("anvil") && !is_queue_user("nelson"));
+    assert_eq!(queue_said("anvil writes no bump"), Some("writes no bump"));
+    assert_eq!(queue_said("merge-queue writes no bump"), Some("writes no bump"));
+    assert_eq!(queue_said("anvilled"), None);
+}
