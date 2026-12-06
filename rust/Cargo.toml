@@ -17,3 +17,5 @@ netclient = { git = "https://forgejo.romaine.life/ordos/netclient", tag = "v0.1.
 serde = { version = "1.0.229", features = ["derive"] }
 # An answer's keys in the order it gives them, as Go's decoder reads them.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
+# A world root's Cargo.toml and Cargo.lock, read as anvil reads them (MQ-31).
+toml = "1.2.1"

@@ -21,7 +21,7 @@ pub mod sets;
 
 pub use escape::{path_escape, query_escape};
 pub use gojson::{Decode, Serde};
-pub use sets::{Dependency, OutsideLink, SET_TOPIC, Set, SetMember};
+pub use sets::{CARGO_TOPIC, Dependency, OutsideLink, SET_TOPIC, Set, SetMember, Worlds};
 
 /// The home Forgejo.
 pub const HOST: &str = "forgejo.romaine.life";

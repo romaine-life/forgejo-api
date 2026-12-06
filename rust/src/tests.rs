@@ -606,11 +606,67 @@ fn links_server(
     blocks: Vec<(&'static str, Vec<serde_json::Value>)>,
     sets: Vec<&'static str>,
 ) -> (String, Arc<Mutex<Vec<String>>>) {
+    world_server(deps, blocks, sets, vec![])
+}
+
+/// A repository carrying anvil-cargo, as the repository search finds it, with its default
+/// branch's Cargo.toml and Cargo.lock ("" for none).
+struct CargoRepo {
+    repo: &'static str,
+    manifest: &'static str,
+    lock: &'static str,
+}
+
+/// [`links_server`] with the repositories carrying anvil-cargo, which the repository search
+/// finds by topic, a page of two at a time, and whose files it serves at their default branch.
+fn world_server(
+    deps: Vec<(&'static str, Vec<serde_json::Value>)>,
+    blocks: Vec<(&'static str, Vec<serde_json::Value>)>,
+    sets: Vec<&'static str>,
+    cargo: Vec<CargoRepo>,
+) -> (String, Arc<Mutex<Vec<String>>>) {
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let s = seen.clone();
     let base = serve(move |r| {
         s.lock().unwrap().push(format!("{} {}", r.method, r.uri));
+        if r.path() == "/repos/search" {
+            assert_eq!(
+                (r.query("q").as_str(), r.query("topic").as_str()),
+                ("anvil-cargo", "true")
+            );
+            let page: usize = r.query("page").parse().unwrap();
+            let data: Vec<serde_json::Value> = cargo
+                .iter()
+                .skip((page - 1) * 2)
+                .take(2)
+                .map(|c| {
+                    serde_json::json!({"full_name": c.repo, "default_branch": "main",
+                        "archived": false, "topics": ["anvil-cargo"]})
+                })
+                .collect();
+            return (
+                200,
+                serde_json::json!({"ok": true, "data": data}).to_string(),
+            );
+        }
         let path = r.path().strip_prefix("/repos/").unwrap_or("");
+        for c in &cargo {
+            if let Some(file) = path
+                .strip_prefix(c.repo)
+                .and_then(|p| p.strip_prefix("/raw/"))
+            {
+                assert_eq!(r.query("ref"), "main");
+                let body = if file == "Cargo.toml" {
+                    c.manifest
+                } else {
+                    c.lock
+                };
+                if (file != "Cargo.toml" && file != "Cargo.lock") || body.is_empty() {
+                    return (404, String::new());
+                }
+                return (200, body.to_string());
+            }
+        }
         if let Some(repo) = path.strip_suffix("/topics") {
             let topics: Vec<&str> = if sets.contains(&repo) {
                 vec!["anvil-sets"]
@@ -695,7 +751,8 @@ fn a_set_is_the_closure_of_dependency_links_both_ways() {
             vec![OutsideLink {
                 from: "o/app#5".into(),
                 to: "o/plain#8".into(),
-                from_outside: false
+                from_outside: false,
+                edge: String::new(),
             }]
         );
         assert!(
@@ -704,6 +761,168 @@ fn a_set_is_the_closure_of_dependency_links_both_ways() {
                 .starts_with("depends on o/plain#8, whose repository lacks anvil-sets")
         );
     }
+}
+
+/// A world's root manifest and lock: the root takes w/lib from our Forgejo by tag, w/app
+/// from its GitHub copy, and a crate from crates.io.
+const ROOT_MANIFEST: &str =
+    "[package]\nname = \"root\"\n\n[package.metadata.anvil]\nworld = true\n";
+const ROOT_LOCK: &str = r#"version = 4
+
+[[package]]
+name = "lib"
+version = "0.1.3"
+source = "git+https://forgejo.romaine.life/W/Lib.git?tag=v0.1.3#0123456789abcdef"
+
+[[package]]
+name = "app"
+version = "0.1.0"
+source = "git+ssh://git@github.com/w/app/#fedcba9876543210"
+
+[[package]]
+name = "serde"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "root"
+version = "0.1.0"
+"#;
+
+/// The proof world: w/root's lock takes w/lib and w/app; o/cargo carries anvil-cargo but
+/// declares no world, o/false declares world = false, o/nolock declares one with no lock.
+fn proof_world() -> Vec<CargoRepo> {
+    vec![
+        CargoRepo {
+            repo: "o/cargo",
+            manifest: "[package]\nname = \"cargo\"\n",
+            lock: "version = 4\n",
+        },
+        CargoRepo {
+            repo: "o/false",
+            manifest: "[package.metadata.anvil]\nworld = false\n",
+            lock: ROOT_LOCK,
+        },
+        CargoRepo {
+            repo: "o/nolock",
+            manifest: ROOT_MANIFEST,
+            lock: "",
+        },
+        CargoRepo {
+            repo: "w/root",
+            manifest: ROOT_MANIFEST,
+            lock: ROOT_LOCK,
+        },
+    ]
+}
+
+// The worlds are the repositories carrying anvil-cargo whose manifest declares one, each with
+// the repositories its lock takes crates from by git, on our Forgejo or its GitHub copy, read
+// over every page of the search; a manifest declaring none, or a root keeping no lock, makes
+// no world.
+#[test]
+fn worlds_are_read_as_anvil_reads_them() {
+    let (base, _) = world_server(vec![], vec![], vec![], proof_world());
+    let c = client(&base, "t");
+    let w = c.worlds().unwrap();
+    assert_eq!(
+        w,
+        Worlds::new([(
+            "w/root".to_string(),
+            ["w/lib".to_string(), "w/app".to_string()]
+        )])
+    );
+    assert_eq!(w.root_of("w/root"), Some("w/root"));
+    assert_eq!(w.root_of("W/LIB"), Some("w/root"));
+    assert_eq!(w.root_of("w/app"), Some("w/root"));
+    assert_eq!(w.root_of("o/cargo"), None);
+    assert_eq!(w.root_of("rust-lang/crates.io-index"), None);
+}
+
+// A link between two repositories carrying anvil-sets, one in a world and one outside it,
+// joins no set (MQ-30, kb world-sets-whole-no-edge): read from the world's side, the member
+// outside depends on it across the root's edge and lands after it; read from outside, it is
+// held until the world's pull request lands. A link inside the world still makes the set.
+#[test]
+fn a_link_across_a_world_edge_joins_no_set() {
+    let (base, _) = world_server(
+        vec![
+            ("w/app#5", vec![dep("w/lib", 2, "open", true)]),
+            ("o/tool#7", vec![dep("w/lib", 2, "open", true)]),
+        ],
+        vec![(
+            "w/lib#2",
+            vec![
+                dep("w/app", 5, "open", true),
+                dep("o/tool", 7, "open", true),
+            ],
+        )],
+        vec!["w/app", "w/lib", "o/tool"],
+        proof_world(),
+    );
+    let c = client(&base, "t");
+    let across = OutsideLink {
+        from: "o/tool#7".into(),
+        to: "w/lib#2".into(),
+        from_outside: true,
+        edge: "w/root".into(),
+    };
+    for (repo, n) in [("w/app", 5), ("w/lib", 2)] {
+        let pr = c.pr(repo, n).unwrap();
+        let (set, outside) = c.set(repo, &pr).unwrap();
+        let set = set.unwrap();
+        assert_eq!(set.ids(), vec!["w/app#5", "w/lib#2"], "from {repo}");
+        assert_eq!(set.root().id(), "w/lib#2");
+        assert_eq!(outside, vec![across.clone()], "from {repo}");
+    }
+    assert_eq!(
+        across.why(),
+        "o/tool#7, across w/root's world edge, depends on w/lib#2: no companion, so w/lib#2 lands without it"
+    );
+
+    let pr = c.pr("o/tool", 7).unwrap();
+    let (set, outside) = c.set("o/tool", &pr).unwrap();
+    assert_eq!(set, None);
+    let held = OutsideLink {
+        from: "o/tool#7".into(),
+        to: "w/lib#2".into(),
+        from_outside: false,
+        edge: "w/root".into(),
+    };
+    assert_eq!(outside, vec![held.clone()]);
+    assert_eq!(
+        held.why(),
+        "o/tool#7 depends on w/lib#2 across w/root's world edge: no companion, so Forgejo holds it until w/lib#2 lands or closes"
+    );
+}
+
+// Links that reach no other repository carrying anvil-sets never read the worlds: the
+// repository search runs only once a set could cross an edge.
+#[test]
+fn the_worlds_are_read_only_for_a_link_between_repositories_in_sets() {
+    let (base, seen) = world_server(
+        vec![("o/app#5", vec![dep("o/plain", 8, "open", true)])],
+        vec![],
+        vec!["o/app"],
+        proof_world(),
+    );
+    let c = client(&base, "t");
+    let pr = c.pr("o/app", 5).unwrap();
+    let (set, outside) = c.set("o/app", &pr).unwrap();
+    assert_eq!(set, None);
+    assert_eq!(outside[0].edge, "");
+    assert!(
+        outside[0]
+            .why()
+            .starts_with("o/app#5 depends on o/plain#8, whose repository lacks anvil-sets")
+    );
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.contains("/repos/search"))
+    );
 }
 
 #[test]
@@ -801,4 +1020,15 @@ fn live_set() {
         "topic-read set: {:?}",
         c.set(repo, &pr).unwrap().0.map(|s| s.ids())
     );
+}
+
+// The worlds read from the live Forgejo, with how long the read took: each root and its
+// members. Run by hand (MQ-31's proof): cargo test live_worlds -- --ignored --nocapture.
+#[test]
+#[ignore]
+fn live_worlds() {
+    let c = Client::new().unwrap();
+    let at = std::time::Instant::now();
+    let w = c.worlds().unwrap();
+    println!("worlds read in {:?}: {w:?}", at.elapsed());
 }
