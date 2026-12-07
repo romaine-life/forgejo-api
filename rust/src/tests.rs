@@ -145,7 +145,7 @@ fn client(base: &str, token: &str) -> Client {
     }
 }
 
-// A repository that moved (a transfer to the ordos organization, a rename) answers its old
+// A repository that moved (a transfer to the ix organization, a rename) answers its old
 // address with a 301. A write through it is refused before anything follows it, so it never
 // becomes the GET Go's client would send, which answers 2xx and writes nothing; a read still
 // follows it (MQ-25, ORD-23).
@@ -977,14 +977,14 @@ fn a_dependency_is_added_and_removed_on_the_pull_request_that_depends() {
         (201, "{}".into())
     });
     let c = client(&base, "t");
-    c.add_dependency("o/app", 5, "ordos/lib", 2).unwrap();
-    c.remove_dependency("o/app", 5, "ordos/lib", 2).unwrap();
+    c.add_dependency("o/app", 5, "ix/lib", 2).unwrap();
+    c.remove_dependency("o/app", 5, "ix/lib", 2).unwrap();
     assert_eq!(
         *seen.lock().unwrap(),
         vec![
-            r#"POST /repos/o/app/issues/5/dependencies {"index":2,"owner":"ordos","repo":"lib"}"#
+            r#"POST /repos/o/app/issues/5/dependencies {"index":2,"owner":"ix","repo":"lib"}"#
                 .to_string(),
-            r#"DELETE /repos/o/app/issues/5/dependencies {"index":2,"owner":"ordos","repo":"lib"}"#
+            r#"DELETE /repos/o/app/issues/5/dependencies {"index":2,"owner":"ix","repo":"lib"}"#
                 .to_string(),
         ]
     );
