@@ -1,14 +1,14 @@
 # forgejo-api
 
-> A library of [ordos](https://forgejo.romaine.life/ordos/ordos): ordos is its first consumer,
+> A library of [ordos](https://forgejo.romaine.life/ix/ix): ordos is its first consumer,
 > and what ordos needs decides a change here. Repositories outside ordos use it too, from
-> `forgejo.romaine.life/ordos/forgejo-api`; what they need comes second.
+> `forgejo.romaine.life/ix/forgejo-api`; what they need comes second.
 
 A small client for the home Forgejo's API (forgejo.romaine.life): what the PR tools read and do to a
 pull request there, its CI runs and job logs, merges bound to the head that was checked, and the
 merge queue. It signs in with the token git's credential helper holds for the host, the same
 credential git uses over HTTPS, so there is one sign-in to keep. Its calls go through
-[netclient](https://forgejo.romaine.life/ordos/netclient).
+[netclient](https://forgejo.romaine.life/ix/netclient).
 
 The package is still named `forgejo`; the repository is `forgejo-api` because `forgejo` is the
 Forgejo fork's (nelsong6/forgejo).
@@ -20,14 +20,14 @@ It was agent-tools' `forgejo` package until shared packages got repositories of 
 ## Using it
 
 The crate `forgejo-api` (`rust/`, library `forgejo`), taken by git tag as
-[netclient](https://forgejo.romaine.life/ordos/netclient) is. It was converted from the Go
+[netclient](https://forgejo.romaine.life/ix/netclient) is. It was converted from the Go
 module ([ATT-52](https://openproject.home.romaine.life/wp/ATT-52),
 [ATT-96](https://openproject.home.romaine.life/wp/ATT-96)), which went with
 [ORD-50](https://openproject.home.romaine.life/wp/ORD-50) once no Go program imported it;
 v0.1.9 is the last tag with it.
 
 ```toml
-forgejo-api = { git = "https://forgejo.romaine.life/ordos/forgejo-api", tag = "<this repo's newest tag>" }
+forgejo-api = { git = "https://forgejo.romaine.life/ix/forgejo-api", tag = "<this repo's newest tag>" }
 ```
 
 ```rust
@@ -50,7 +50,7 @@ match client.file(repo, "main", "Cargo.toml") {
 | a struct of the caller's own, decoded by `Get` | `go_struct!` (Go's decoding, below), or `Serde<T>` for plain serde |
 
 Answers decode as Go's `encoding/json` decoded them into the Go package's structs, through the
-shared [gojson](https://forgejo.romaine.life/ordos/gojson) crate (the `gojson` and
+shared [gojson](https://forgejo.romaine.life/ix/gojson) crate (the `gojson` and
 `goscan` modules keep the names this crate gave its own copy until
 [ATT-96](https://openproject.home.romaine.life/wp/ATT-96)): Go's scanner and its error wording, a key matched exactly or in any case and the
 later of two winning, a null changing nothing but emptying a list or `Option`, the first
