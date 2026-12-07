@@ -1,7 +1,7 @@
 //! Pull request sets (MQ-13, MQ-27): pull requests of different repositories that land as one,
 //! declared with Forgejo's own issue dependencies, which may cross repositories. A pull
 //! request that depends on another is blocked by it; the set is the closure of those links
-//! both ways. anvil (merge-queue's `Client.Set`, its README's "Sets") reads them and lands the
+//! both ways. anvil (anvil's `Client.Set`, its README's "Sets") reads them and lands the
 //! set; [`Client::set`] reads the same closure by the same rules, so the tools that write the
 //! links (pull-request) and follow a set (strip-owner) see the set anvil sees.
 
@@ -14,7 +14,7 @@ use ::gojson::go_struct;
 use crate::{Client, Error, Kind, Pr};
 
 /// The topic that has anvil read a repository's pull requests' dependency links: a set spans
-/// only repositories carrying it, and a link to one without it is not followed (merge-queue
+/// only repositories carrying it, and a link to one without it is not followed (anvil
 /// setqueue.go's `setTopic`).
 pub const SET_TOPIC: &str = "anvil-sets";
 
@@ -33,7 +33,7 @@ go_struct! {
 }
 
 go_struct! {
-    /// An issue or pull request another depends on, or one that depends on it: merge-queue's
+    /// An issue or pull request another depends on, or one that depends on it: anvil's
     /// `Dependency`.
     pub struct Dependency as "forgejo.Dependency" {
         pub number: i64 = "number" as "int",
@@ -114,7 +114,7 @@ impl Client {
         Ok(self.topics(repo)?.iter().any(|t| t == SET_TOPIC))
     }
 
-    /// The set pull request `pr` of `repo` is in, as anvil reads it (merge-queue setqueue.go's
+    /// The set pull request `pr` of `repo` is in, as anvil reads it (anvil setqueue.go's
     /// `setOf`): [`Client::set_in`] over the repositories that take part in sets (carry
     /// [`SET_TOPIC`]) on the same side of every world's edge as `repo` (MQ-30, kb
     /// world-sets-whole-no-edge). A link to a repository that takes part but is across that
@@ -185,7 +185,7 @@ impl Client {
         }
     }
 
-    /// The worlds as anvil reads them (merge-queue world.go's `read`): each repository
+    /// The worlds as anvil reads them (anvil world.go's `read`): each repository
     /// carrying [`CARGO_TOPIC`] whose default branch's Cargo.toml declares
     /// `[package.metadata.anvil] world = true` is a world's root, and its members are the
     /// repositories its Cargo.lock takes packages from by git from our Forgejo. A root whose
@@ -266,7 +266,7 @@ impl Client {
 
     /// The set pull request `pr` of `repo` is in, `None` when it is in none: the closure of its
     /// dependencies both ways (what it depends on, and what depends on it), each member read
-    /// whole, as merge-queue's `Client.Set` reads it. A dependency on an issue, on a pull
+    /// whole, as anvil's `Client.Set` reads it. A dependency on an issue, on a pull
     /// request that merged or closed, or on one of the same repository (a stack, not a set)
     /// joins nothing. Two open pull requests of one repository in it are refused: a set lands
     /// one commit per repository.
@@ -438,7 +438,7 @@ pub struct OutsideLink {
 
 impl OutsideLink {
     /// Why the link holds the pull request `from` names, in anvil's words for it after that
-    /// pull request's name (merge-queue setqueue.go's `held`).
+    /// pull request's name (anvil setqueue.go's `held`).
     pub fn held(&self) -> String {
         if !self.edge.is_empty() {
             return format!(
@@ -452,7 +452,7 @@ impl OutsideLink {
         )
     }
 
-    /// The link said whole, in anvil's words (merge-queue setqueue.go's `why`): one that only
+    /// The link said whole, in anvil's words (anvil setqueue.go's `why`): one that only
     /// another pull request depends on lands without it.
     pub fn why(&self) -> String {
         match (self.from_outside, self.edge.is_empty()) {
@@ -469,11 +469,11 @@ impl OutsideLink {
     }
 }
 
-/// The topic a world's root carries (merge-queue graph.go's `cargoTopic`): anvil reads a
+/// The topic a world's root carries (anvil graph.go's `cargoTopic`): anvil reads a
 /// world only from a repository carrying it.
 pub const CARGO_TOPIC: &str = "anvil-cargo";
 
-/// The host a Cargo.lock's git source names our crates by (merge-queue cargo.go's
+/// The host a Cargo.lock's git source names our crates by (anvil cargo.go's
 /// `cargoHost`); a crate from its GitHub copy names the same "owner/name".
 const CARGO_HOST: &str = "forgejo.romaine.life";
 
@@ -509,7 +509,7 @@ impl Worlds {
         }
     }
 
-    /// The root of the world `repo` is in, `None` for none (merge-queue world.go's `rootOf`):
+    /// The root of the world `repo` is in, `None` for none (anvil world.go's `rootOf`):
     /// the first root, in order, that is `repo` or takes crates from it.
     pub fn root_of(&self, repo: &str) -> Option<&str> {
         let key = repo.to_ascii_lowercase();
@@ -521,7 +521,7 @@ impl Worlds {
 }
 
 /// Whether a Cargo.toml declares a world's root: `[package.metadata.anvil] world = true`
-/// (merge-queue world.go's `worldMeta`). One that doesn't parse declares nothing.
+/// (anvil world.go's `worldMeta`). One that doesn't parse declares nothing.
 fn declares_world(manifest: &str) -> bool {
     let Ok(t) = manifest.parse::<toml::Table>() else {
         return false;
@@ -535,7 +535,7 @@ fn declares_world(manifest: &str) -> bool {
 }
 
 /// The repositories ("owner/name", lowercased) a Cargo.lock takes packages from by git from
-/// our Forgejo or its GitHub copy (merge-queue world.go's `lockMembers`); `None` when it
+/// our Forgejo or its GitHub copy (anvil world.go's `lockMembers`); `None` when it
 /// doesn't parse.
 fn lock_members(lock: &str) -> Option<BTreeSet<String>> {
     let t = lock.parse::<toml::Table>().ok()?;
@@ -561,7 +561,7 @@ fn lock_members(lock: &str) -> Option<BTreeSet<String>> {
     Some(out)
 }
 
-/// A git URL as "host/owner/name" (merge-queue cargo.go's `canonical`): lowercased, without
+/// A git URL as "host/owner/name" (anvil cargo.go's `canonical`): lowercased, without
 /// its scheme, user, trailing slash or ".git".
 fn canonical(url: &str) -> String {
     let mut s = url.trim().to_lowercase();
