@@ -7,6 +7,3 @@ ix/decl
 ix/netclient
 # FORGEJO_TOKEN, the credential store, and the threads and lock the worlds are read with.
 ix/platform
-# platform's core.h names logline's levels in its log calls, so forgejo-api reads logline's header
-# through it.
-ix/logline

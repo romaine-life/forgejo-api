@@ -751,6 +751,8 @@ static void links_server(void *ctx, size_t hit, const struct seen *req, struct c
 // The set of pull request n of repo, read with forgejo_set.
 static void read_set(struct forgejo_client *c, const char *repo, int64_t n, struct forgejo_set *set,
                      struct forgejo_outside_links *outside, enum status *s, struct forgejo_error *err) {
+    *set = (struct forgejo_set){0};
+    *outside = (struct forgejo_outside_links){0};
     struct forgejo_pr pr = {0};
     *s = forgejo_pr(c, str_from(repo), n, &pr, err);
     if (*s == status_ok) {

@@ -90,6 +90,8 @@ struct forgejo_client {
     struct buf base;
     struct buf token;
     struct netclient_client *http;
+    // What http was made with: forgejo_worlds' readers each make a client of their own from it.
+    struct netclient_options options;
     // What a write is sent with: one that follows no redirect (netclient_redirects_never).
     struct netclient_client *writes;
     bool owns_http;

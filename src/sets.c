@@ -59,7 +59,7 @@ STATUS static enum status split_repo(str repo, str *owner, str *name, struct for
 
 STATUS static enum status dependency(struct forgejo_client *c, str method, str repo, int64_t n, str on_repo, int64_t on,
                               struct forgejo_error *err) {
-    str owner, name;
+    str owner = STR(""), name = STR("");
     if (split_repo(on_repo, &owner, &name, err) != status_ok) {
         return status_failed;
     }
@@ -798,8 +798,24 @@ struct world_reader {
     struct platform_thread *thread;
 };
 
+static void read_worlds_with(struct world_reader *w);
+
+// Each reader sends on a client of its own: in curl 8.23 two threads on one client's connection
+// pool race on a pooled connection's peer count (TSan, forgejo-api#20, ORD-224), so no pool is
+// shared until netclient makes that safe. The client copies the caller's but for that.
 static void read_worlds(void *arg) {
     struct world_reader *w = arg;
+    struct forgejo_client own = *w->c;
+    own.http = netclient_client_new(&w->c->options);
+    own.owns_http = false;
+    struct forgejo_client *caller = w->c;
+    w->c = &own;
+    read_worlds_with(w);
+    w->c = caller;
+    netclient_client_free(own.http);
+}
+
+static void read_worlds_with(struct world_reader *w) {
     for (;;) {
         platform_mutex_lock(w->lock);
         size_t i = (*w->next)++;

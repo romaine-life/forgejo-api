@@ -211,6 +211,7 @@ struct forgejo_client *forgejo_client_at(str base, str token, const struct netcl
     struct netclient_options o = options != nullptr ? *options : (struct netclient_options){0};
     o.redirects = netclient_redirects_follow;
     c->http = netclient_client_new(&o);
+    c->options = o;
     o.redirects = netclient_redirects_never;
     c->writes = netclient_client_new(&o);
     c->owns_http = true;

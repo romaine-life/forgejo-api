@@ -48,7 +48,7 @@ void forgejo_list_drop(const struct decl_type *type, void *list) {
 void forgejo_list_append(const struct decl_type *type, void *to, void *from) {
     struct decl_list_layout *t = to, *f = from;
     for (size_t i = 0; i < f->len; i++) {
-        void *slot = decl_list_push_(&t->a, &t->items, &t->len, &t->cap, type->size, type->align, f->a);
+        void *slot = decl_list_push_(&t->a, (void *)&t->items, &t->len, &t->cap, type->size, type->align, f->a);
         memcpy(slot, &((char *)f->items)[i * type->size], type->size);
     }
     f->len = 0;
