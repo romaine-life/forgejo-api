@@ -788,7 +788,7 @@ static str upstream_of(const struct forgejo_set *set, const char *id, struct buf
 
 static bool link_is(const struct forgejo_outside_link *l, const char *from, const char *to, bool from_outside,
                     const char *edge) {
-    return str_eq(buf_str(&l->from), str_from(from)) && str_eq(buf_str(&l->to), str_from(to)) &&
+    return l != nullptr && str_eq(buf_str(&l->from), str_from(from)) && str_eq(buf_str(&l->to), str_from(to)) &&
            l->from_outside == from_outside && str_eq(buf_str(&l->edge), str_from(edge));
 }
 
