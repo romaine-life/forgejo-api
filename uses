@@ -1,0 +1,12 @@
+# What forgejo-api builds against (pipeline-templates suites/c/uses.mjs): a world component as
+# <owner/repo>, an outside library by its name on the world's list (ix/ix release/outside.pin).
+ix/base
+# Answers read as JSON, bodies written, and a world root's Cargo.toml and Cargo.lock read as TOML.
+ix/decl
+# The calls to Forgejo's API.
+ix/netclient
+# FORGEJO_TOKEN, the credential store, and the threads and lock the worlds are read with.
+ix/platform
+# platform's core.h names logline's levels in its log calls, so forgejo-api reads logline's header
+# through it.
+ix/logline

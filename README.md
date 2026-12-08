@@ -6,11 +6,12 @@
 
 A small client for the home Forgejo's API (forgejo.romaine.life): what the PR tools read and do to a
 pull request there, its CI runs and job logs, merges bound to the head that was checked, and the
-merge queue. It signs in with the token git's credential helper holds for the host, the same
-credential git uses over HTTPS, so there is one sign-in to keep. Its calls go through
+merge queue. It signs in with `FORGEJO_TOKEN`, or else the token Git Credential Manager keeps for the host
+(Windows' Credential Manager, target `git:https://forgejo.romaine.life`), the same credential git
+uses over HTTPS, so there is one sign-in to keep. Its calls go through
 [netclient](https://forgejo.romaine.life/ix/netclient).
 
-The package is still named `forgejo`; the repository is `forgejo-api` because `forgejo` is the
+Its names start `forgejo_`; the repository is `forgejo-api` because `forgejo` is the
 Forgejo fork's (nelsong6/forgejo).
 
 It was agent-tools' `forgejo` package until shared packages got repositories of their own
@@ -19,88 +20,80 @@ It was agent-tools' `forgejo` package until shared packages got repositories of 
 
 ## Using it
 
-The crate `forgejo-api` (`rust/`, library `forgejo`), taken by git tag as
-[netclient](https://forgejo.romaine.life/ix/netclient) is. It was converted from the Go
-module ([ATT-52](https://openproject.home.romaine.life/wp/ATT-52),
-[ATT-96](https://openproject.home.romaine.life/wp/ATT-96)), which went with
-[ORD-50](https://openproject.home.romaine.life/wp/ORD-50) once no Go program imported it;
-v0.1.9 is the last tag with it.
+**C** (`include/forgejo.h`, a component of the ix world, [ORD-167](https://openproject.home.romaine.life/wp/ORD-167),
+[ORD-206](https://openproject.home.romaine.life/wp/ORD-206)). It replaced the Rust crate, which is in
+this repository's history up to the port; the Go module before it went with
+[ORD-50](https://openproject.home.romaine.life/wp/ORD-50) (v0.1.9 is its last tag). A world
+component builds it in through Ammon, beside ix/base, ix/decl, ix/netclient and ix/platform:
 
-```toml
-forgejo-api = { git = "https://forgejo.romaine.life/ix/forgejo-api", tag = "<this repo's newest tag>" }
-```
+```c
+#include "forgejo.h"
 
-```rust
-let client = forgejo::Client::new()?;
-let pr = client.pr("romaine-life/x", 12)?;
-match client.file(repo, "main", "Cargo.toml") {
-    Err(e) if e.kind() == forgejo::Kind::NotFound => {}
-    other => { other?; }
+struct forgejo_client *c = nullptr;
+struct forgejo_error err;
+if (forgejo_client_new(&c, &err) != status_ok) {
+    // forgejo_error_text(&err): no sign-in, in the Rust's words
 }
+struct forgejo_pr pr = {0};
+if (forgejo_pr(c, STR("romaine-life/x"), 12, &pr, &err) != status_ok) { /* ... */ }
+decl_drop(&forgejo_pr_decl, &pr);
+
+struct buf manifest;
+buf_init(&manifest, alloc_heap());
+if (forgejo_file(c, repo, STR("main"), STR("Cargo.toml"), &manifest, &err) != status_ok &&
+    err.kind != forgejo_not_found) { /* ... */ }
+buf_drop(&manifest);
+forgejo_client_free(c);
 ```
 
-| Go | Rust |
+| Rust | C |
 | --- | --- |
-| `New()`, `Client{Base, Token, HTTP}` | `Client::new()`, `Client { base, token, http: netclient::Client }` |
-| `Do(m, p, body, nil)`, `Do(m, p, body, &out)`, `Get(p, &out)` | `request(m, p, Option<&Value>)`, `request_into::<T>(m, p, body)`, `get::<T>(p)` |
-| `PR`, `PRByHead`, `ClosedPRs`, `Merge`, ... | the same in snake case (`pr`, `pr_by_head`, ...); `int` is `i64`; `*PR` is `Pr` or `Option<Pr>` |
-| `errors.Is(err, ErrNotFound)` (`ErrUnreachable`, `ErrNoLog`, `ErrTryLater`) | `err.kind() == Kind::NotFound` (`Unreachable`, `NoLog`, `TryLater`); the text is Go's |
-| `Runs(repo, wf, since time.Time)`, `Unix(s)` | `runs(repo, wf, since)` (a `gotime::Moment` or `SystemTime`), `unix(s)` |
-| `QueueLabel`, `QueueContext`, `Host` | `QUEUE_LABEL`, `QUEUE_CONTEXT`, `HOST` |
-| a struct of the caller's own, decoded by `Get` | `go_struct!` (Go's decoding, below), or `Serde<T>` for plain serde |
+| `Client::new()`, `Client { base, token, http }` | `forgejo_client_new(&c, &err)`, `forgejo_client_at(base, token, &options)` (a test's server), `forgejo_client_free` |
+| `request(m, p, body)`, `request_into::<T>`, `get::<T>(p)` | `forgejo_request`, `forgejo_request_into(..., &forgejo_<t>_decl, &out, &err)`, `forgejo_get`, `forgejo_get_list` |
+| `pr`, `pr_by_head`, `merge`, ... | `forgejo_pr`, `forgejo_pr_by_head` (with `bool *found` for Go's nil), `forgejo_merge`, ...; `i64` stays `int64_t` |
+| `Pr`, `Vec<Pr>` | `struct forgejo_pr` (a decl record, `forgejo_pr_decl`), `struct forgejo_pr_list` (`FORGEJO_LIST`), given back with `decl_drop` and `forgejo_list_drop` |
+| `err.kind() == Kind::NotFound` (`Unreachable`, `NoLog`, `TryLater`, `Redirected`) | `err.kind == forgejo_not_found` (`forgejo_unreachable`, `forgejo_no_log`, `forgejo_try_later`, `forgejo_redirected`); `forgejo_error_text(&err)` is the Rust's words |
+| `runs(repo, wf, since)`, `unix(s)`, `gotime::Moment` | `forgejo_runs(..., since, ...)`, `forgejo_unix(s)`, `struct forgejo_moment` |
+| `QUEUE_LABEL`, `QUEUE_CONTEXT`, `HOST` | `FORGEJO_QUEUE_LABEL`, `FORGEJO_QUEUE_CONTEXT`, `FORGEJO_HOST` |
+| `escape::go_url`, `query_escape`, `path_escape` | `forgejo_go_url`, `forgejo_query_escape`, `forgejo_path_escape` |
+| a caller's own record through `go_struct!` | a caller's own `DECL_DESCRIBE`d record with `.defaulted = true, .null_empty = true`, read by `forgejo_get` |
 
-Answers decode as Go's `encoding/json` decoded them into the Go package's structs, through the
-shared [gojson](https://forgejo.romaine.life/ix/gojson) crate (the `gojson` and
-`goscan` modules keep the names this crate gave its own copy until
-[ATT-96](https://openproject.home.romaine.life/wp/ATT-96)): Go's scanner and its error wording, a key matched exactly or in any case and the
-later of two winning, a null changing nothing but emptying a list or `Option`, the first
-wrongly typed value being the error once the rest is filled, a list given twice filling the
-first's elements, a number kept as its literal
-(`-0` is 0, `1e1` no integer), each invalid UTF-8 byte and lone surrogate a U+FFFD, only the
-body's first value read, and a read failing after a whole value unnoticed. Nesting up to
-Go's 10,000 levels decodes on a thread sized for it. Bodies are written as Go writes a
-`map[string]any`: keys sorted, `<`, `>`, `&`, U+2028 and U+2029 escaped. A URL is made as
-Go's `http.NewRequest` makes one (`escape::go_url`): its path kept when Go counts it validly
-encoded, else escaped again, and Go's error for a bad escape or a control character.
-
-Moved onto gojson and measured against the Go side by side again at the layer that moved:
-2,880 generated answers decoded into each of the 18 records and lists of them (fields
-present, missing, null, of the wrong type, keys in other cases and given twice, broken
-UTF-8, lone surrogates, out-of-range numbers, cut and trailing text) and 400 request bodies
-written: every value filled, error and body identical. The copy it replaced started a list
-given twice afresh where Go fills the first's elements; gojson does as Go does.
-
-Before that, its own copy was measured against the Go on 1,180 scripted calls (every method; ordinary answers, every
-status the package treats apart, broken, cut and closed connections, a dead port, odd JSON
-grammar and types, invalid UTF-8, deep nesting, odd paths, redirects, paging) and 9 sign-ins
-through a stand-in git: the 1,138 requests the server received are identical, and so is
-every answer and error. Two limits: a `Value` decoded thousands of levels deep (Go's `any`)
-can overflow the caller's stack when it is dropped, which Go's collector never does; and
-`Runs`' `since` as a `SystemTime` has Windows' 100 ns resolution, so pass a `Moment` for
-Go's nanoseconds.
+Answers are read with [decl](https://forgejo.romaine.life/ix/decl) into records described with
+`.defaulted` (a missing field is empty, an unknown key skipped) and `.null_empty` (a null empties a
+list, map or optional, and changes nothing else), as Go's `encoding/json` read them; a whole answer
+of `null` is an empty list. Where decl reads otherwise than the Rust's gojson did (its error
+wording, keys matched exactly rather than in any case, a wrongly typed value failing the read),
+[ORD-206](https://openproject.home.romaine.life/wp/ORD-206) lists it. Bodies are written as Go
+writes a `map[string]any`: keys sorted, `<`, `>`, `&`, U+2028 and U+2029 escaped. A URL is made
+as Go's `http.NewRequest` makes one (`forgejo_go_url`): its path kept when Go counts it validly
+encoded, else escaped again, and Go's error for a bad escape or a control character. Times read
+as Go's `time.Parse(time.RFC3339, s)` reads them.
 
 ## Sets
 
 Pull requests of different repositories that land as one (a set,
 [MQ-13](https://openproject.home.romaine.life/wp/MQ-13),
 [MQ-27](https://openproject.home.romaine.life/wp/MQ-27)) are declared with Forgejo's own issue
-dependencies, which cross repositories: the pull request that needs another depends on it. The
-Rust crate reads and writes them (`rust/src/sets.rs`); the Go package doesn't, since its last
-users (anvil) keep their own:
+dependencies, which cross repositories: the pull request that needs another depends on it. This
+library reads and writes them (`src/sets.c`), as the Rust crate did:
 
 | Call | What it does |
 | --- | --- |
-| `dependencies(repo, n)`, `blocks(repo, n)` | What pull request `n` depends on, and what depends on it; none where dependencies are turned off. |
-| `add_dependency(repo, n, on_repo, on)`, `remove_dependency(...)` | Makes `n` depend on `on_repo`'s `on`, or takes the link away. Forgejo refuses a link already there or one making a cycle. |
-| `set(repo, &pr)` | The set `pr` is in, read as anvil reads it (anvil's `setOf`): `set_in` over the repositories carrying `anvil-sets` on the same side of every world's edge as `repo` ([MQ-31](https://openproject.home.romaine.life/wp/MQ-31); kb world-sets-whole-no-edge). A link to a repository carrying the topic across that edge joins nothing either; it comes back as an outside link whose `edge` names the world's root. `OutsideLink::held()` and `why()` say each link in anvil's words. |
-| `set_in(repo, &pr, in_sets)` | The closure of the links both ways over open pull requests of the repositories `in_sets` takes (anvil's `Client.Set`), one per repository, its `root()` the first by repository that depends on no other; and the links it didn't follow. |
-| `worlds()` | The worlds as anvil reads them: each repository carrying `anvil-cargo` (`CARGO_TOPIC`) whose default branch's Cargo.toml declares `[package.metadata.anvil] world = true` is a root, and its members are the repositories its Cargo.lock takes crates from by git from our Forgejo. `Worlds::root_of(repo)` is the root of the world a repository is in. `set` reads them only once a link reaches another repository carrying `anvil-sets`: one repository search and each found repository's Cargo.toml. |
+| `forgejo_dependencies(c, repo, n, ...)`, `forgejo_blocks(...)` | What pull request `n` depends on, and what depends on it; none where dependencies are turned off. |
+| `forgejo_add_dependency(c, repo, n, on_repo, on, &err)`, `forgejo_remove_dependency(...)` | Makes `n` depend on `on_repo`'s `on`, or takes the link away. Forgejo refuses a link already there or one making a cycle. |
+| `forgejo_set(c, repo, &pr, &set, &outside, &err)` | The set `pr` is in, read as anvil reads it (anvil's `setOf`): `forgejo_set_in` over the repositories carrying `anvil-sets` on the same side of every world's edge as `repo` ([MQ-31](https://openproject.home.romaine.life/wp/MQ-31); kb world-sets-whole-no-edge). A link to a repository carrying the topic across that edge joins nothing either; it comes back as an outside link whose `edge` names the world's root. `forgejo_outside_link_held` and `_why` say each link in anvil's words. |
+| `forgejo_set_in(c, repo, &pr, in_sets, ctx, ...)` | The closure of the links both ways over open pull requests of the repositories `in_sets` takes (anvil's `Client.Set`), one per repository, its root (`forgejo_set_root`) the first by repository that depends on no other; and the links it didn't follow. |
+| `forgejo_worlds(c, &worlds, &err)` | The worlds as anvil reads them: each repository carrying `anvil-cargo` (`FORGEJO_CARGO_TOPIC`) whose default branch's Cargo.toml declares `[package.metadata.anvil] world = true` is a root, and its members are the repositories its Cargo.lock takes crates from by git from our Forgejo. `forgejo_worlds_root_of(&worlds, repo, &root)` is the root of the world a repository is in. `forgejo_set` reads them only once a link reaches another repository carrying `anvil-sets`: one repository search and each found repository's Cargo.toml. |
 
 ## Testing
 
-`cargo test`, against scripted local servers; no Forgejo is reached.
+```sh
+ammon . --name ix/forgejo-api --with ix/base=<checkout> --with ix/decl=<checkout>     --with ix/netclient=<checkout> --with ix/platform=<checkout> --with ix/logline=<checkout>     --with ix/pcre2-world=<checkout> --outside <ix/ix checkout>/release/outside.pin
+```
+
+`test/forgejo_test.c` carries the Rust's tests, against scripted local servers
+(`test/server.h`); no Forgejo is reached.
 
 ## Shipping
 
-A library: the `release-module` topic tags each merge that changes the code, and a user takes
-the crate by that tag.
+The C is built into ix.exe by the world (kb c-world-birth-playbook), not taken by tag.
