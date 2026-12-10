@@ -92,7 +92,7 @@ static void moved(void *ctx, size_t hit, const struct seen *req, struct conn *c)
         struct buf to;
         buf_init(&to, alloc_heap());
         str rest = str_slice(target, 22, target.len - 22);
-        buf_format(&to, "/repos/ordos/x/%.*s", (int)rest.len, rest.ptr);
+        buf_format(&to, "/repos/ix/x/%.*s", (int)rest.len, rest.ptr);
         server_reply(c, 301, buf_str(&to));
         buf_drop(&to);
         return;
@@ -100,7 +100,7 @@ static void moved(void *ctx, size_t hit, const struct seen *req, struct conn *c)
     server_reply(c, 200, STR("{\"number\":7}"));
 }
 
-// A repository that moved (a transfer to the ordos organization, a rename) answers its old address
+// A repository that moved (a transfer to another organization, a rename) answers its old address
 // with a 301. A write through it is refused before anything follows it, so it never becomes the
 // GET Go's client would send, which answers 2xx and writes nothing; a read still follows it
 // (MQ-25, ORD-23).
@@ -111,7 +111,7 @@ TEST(a_write_through_a_moved_repository_is_refused_and_a_read_follows) {
     str body = STR("{\"Do\":\"squash\"}");
     CHECK_EQ(forgejo_request(c, STR("POST"), STR("/repos/romaine-life/x/pulls/7/merge"), &body, &err), status_failed);
     EXPECT_EQ(err.kind, forgejo_redirected);
-    EXPECT(contains(forgejo_error_text(&err), STR("/repos/ordos/x/pulls/7/merge")));
+    EXPECT(contains(forgejo_error_text(&err), STR("/repos/ix/x/pulls/7/merge")));
     struct buf seen;
     buf_init(&seen, alloc_heap());
     seen_lines(srv, false, &seen);
@@ -1077,14 +1077,14 @@ TEST(a_dependency_is_added_and_removed_on_the_pull_request_that_depends) {
     struct server *srv = server_start(canned, &made);
     struct forgejo_client *c = client_of(srv, "t");
     struct forgejo_error err;
-    CHECK_EQ(forgejo_add_dependency(c, STR("o/app"), 5, STR("ordos/lib"), 2, &err), status_ok);
-    CHECK_EQ(forgejo_remove_dependency(c, STR("o/app"), 5, STR("ordos/lib"), 2, &err), status_ok);
+    CHECK_EQ(forgejo_add_dependency(c, STR("o/app"), 5, STR("ix/lib"), 2, &err), status_ok);
+    CHECK_EQ(forgejo_remove_dependency(c, STR("o/app"), 5, STR("ix/lib"), 2, &err), status_ok);
     struct buf seen;
     buf_init(&seen, alloc_heap());
     seen_lines(srv, true, &seen);
     EXPECT_STR_EQ(buf_str(&seen),
-                  STR("POST /repos/o/app/issues/5/dependencies {\"index\":2,\"owner\":\"ordos\",\"repo\":\"lib\"}\n"
-                      "DELETE /repos/o/app/issues/5/dependencies {\"index\":2,\"owner\":\"ordos\",\"repo\":\"lib\"}\n"));
+                  STR("POST /repos/o/app/issues/5/dependencies {\"index\":2,\"owner\":\"ix\",\"repo\":\"lib\"}\n"
+                      "DELETE /repos/o/app/issues/5/dependencies {\"index\":2,\"owner\":\"ix\",\"repo\":\"lib\"}\n"));
     buf_drop(&seen);
     EXPECT_EQ(forgejo_add_dependency(c, STR("o/app"), 5, STR("lib"), 2, &err), status_failed);
     EXPECT_STR_EQ(forgejo_error_text(&err), STR("\"lib\" isn't owner/name"));
