@@ -3,7 +3,7 @@
 // parser, its URL escaping.
 #include "forgejo.h"
 
-#include <ammon_test.h>
+#include <test_harness.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
