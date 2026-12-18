@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "forgejo_doors.h"
 #include "platform/file.h"
 #include "platform/system.h"
 
@@ -287,6 +288,27 @@ STATUS static enum status read_up_to(struct netclient_response *r, uint64_t limi
     return status_ok;
 }
 
+// A request out, through the door its URL is at (doors.h), or to a test's stand-in on loopback: any other API isn't
+// reached.
+STATUS static enum status client_out(struct netclient_client *via, const struct netclient_request *req,
+                                     struct netclient_response **resp, struct netclient_error *why) {
+    struct decl_door_test test;
+    str rest;
+    if (decl_door_stand_in(req->url, &test)) {
+        return forgejo_door_forgejo(&test, via, req, resp, why);
+    }
+    if (decl_door_fits(str_from(forgejo_door_forgejo_far), req->url, &rest)) {
+        return forgejo_door_forgejo(nullptr, via, req, resp, why);
+    }
+    if (decl_door_fits(str_from(forgejo_door_source_far), req->url, &rest)) {
+        return forgejo_door_source(nullptr, via, req, resp, why);
+    }
+    *why = (struct netclient_error){.fault = netclient_fault_other};
+    error_set(&why->text, "%.*s: the Forgejo client reaches only Forgejo and source (ix/forgejo-api's doors)",
+              (int)req->url.len, req->url.ptr);
+    return status_failed;
+}
+
 // Sends a request to url with the token and the headers given; a failure to send is said in why.
 STATUS static enum status send_request(struct forgejo_client *c, struct netclient_client *via, str method, str url,
                         const struct netclient_header *extra, size_t extra_count, const str *body,
@@ -313,7 +335,7 @@ STATUS static enum status send_request(struct forgejo_client *c, struct netclien
         .has_body = body != nullptr,
         .body = buf_str(&sent),
     };
-    enum status s = netclient_send(via, &req, resp, why);
+    enum status s = client_out(via, &req, resp, why);
     memset(auth.ptr, 0, auth.len);
     buf_drop(&auth);
     buf_drop(&sent);
