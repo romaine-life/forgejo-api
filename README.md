@@ -24,7 +24,7 @@ It was agent-tools' `forgejo` package until shared packages got repositories of 
 [ORD-206](https://openproject.home.romaine.life/wp/ORD-206)). It replaced the Rust crate, which is in
 this repository's history up to the port; the Go module before it went with
 [ORD-50](https://openproject.home.romaine.life/wp/ORD-50) (v0.1.9 is its last tag). A world
-component builds it in through anvil/builder, beside ix/base, ix/decl, ix/netclient and ix/platform:
+component builds it in through ix/builder, beside ix/base, ix/decl, ix/netclient and ix/platform:
 
 ```c
 #include "forgejo.h"
