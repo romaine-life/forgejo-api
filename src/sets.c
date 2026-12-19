@@ -4,6 +4,7 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "base/ascii.h"
 #include "internal.h"
 #include "platform/thread.h"
 
@@ -271,7 +272,7 @@ static struct forgejo_set_member *find_member(struct forgejo_set *members, str i
 // The member of repo's repository, in any case.
 static struct forgejo_set_member *member_of_repo(struct forgejo_set *members, str repo) {
     for (size_t i = 0; i < members->len; i++) {
-        if (forgejo_same_ascii(buf_str(&members->items[i].repo), repo)) {
+        if (ascii_same_fold(buf_str(&members->items[i].repo), repo)) {
             return &members->items[i];
         }
     }
@@ -316,7 +317,7 @@ STATUS static enum status follow(struct forgejo_client *c, str repo, int64_t sta
             struct forgejo_dependency *d = &deps.items[i];
             str name = buf_str(&d->repository.full_name);
             if (!d->pull_request.some || !str_eq(buf_str(&d->state), STR("open")) || name.len == 0 ||
-                forgejo_same_ascii(name, buf_str(&at_repo))) {
+                ascii_same_fold(name, buf_str(&at_repo))) {
                 continue;
             }
             buf_clear(&id);
@@ -440,7 +441,7 @@ static void note_failure(struct set_reader *r, const struct forgejo_error *e) {
 static bool reader_sets_on(struct set_reader *r, str repo) {
     struct buf key;
     buf_init(&key, r->c->a);
-    forgejo_lower(repo, &key);
+    ascii_to_lower(&key, repo);
     bool on = false;
     if (strings_have(&r->known_on, buf_str(&key))) {
         on = true;
@@ -550,7 +551,7 @@ void forgejo_worlds_add(struct forgejo_worlds *w, str root, const str *members, 
     buf_init(&key, a);
     for (size_t i = 0; i < count; i++) {
         buf_clear(&key);
-        forgejo_lower(members[i], &key);
+        ascii_to_lower(&key, members[i]);
         if (!strings_have(m, buf_str(&key))) {
             strings_push(m, buf_str(&key), a);
         }
@@ -562,10 +563,10 @@ void forgejo_worlds_add(struct forgejo_worlds *w, str root, const str *members, 
 bool forgejo_worlds_root_of(const struct forgejo_worlds *w, str repo, str *root) {
     struct buf key;
     buf_init(&key, alloc_heap());
-    forgejo_lower(repo, &key);
+    ascii_to_lower(&key, repo);
     bool found = false;
     for (size_t i = 0; i < w->len && !found; i++) {
-        if (forgejo_same_ascii(buf_str(&w->items[i].root), repo) || strings_have(&w->items[i].members, buf_str(&key))) {
+        if (ascii_same_fold(buf_str(&w->items[i].root), repo) || strings_have(&w->items[i].members, buf_str(&key))) {
             *root = buf_str(&w->items[i].root);
             found = true;
         }
@@ -617,7 +618,7 @@ static bool declares_world(str manifest, struct allocator *a) {
 static void canonical(str url, struct buf *out) {
     struct buf lower;
     buf_init(&lower, out->a);
-    forgejo_lower(url, &lower);
+    ascii_to_lower(&lower, url);
     str s = buf_str(&lower);
     while (s.len > 0 && (s.ptr[0] == ' ' || s.ptr[0] == '\t' || s.ptr[0] == '\n' || s.ptr[0] == '\r')) {
         s = str_slice(s, 1, s.len - 1);

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "base/ascii.h"
 #include "base/dates.h"
 #include "internal.h"
 #include "forgejo_doors.h"
@@ -84,40 +85,6 @@ enum status forgejo_fail(struct forgejo_error *err, enum forgejo_kind kind, cons
     return status_failed;
 }
 
-bool forgejo_same_ascii(str a, str b) {
-    if (a.len != b.len) {
-        return false;
-    }
-    for (size_t i = 0; i < a.len; i++) {
-        char x = a.ptr[i], y = b.ptr[i];
-        if ((x >= 'A' && x <= 'Z' ? x + 32 : x) != (y >= 'A' && y <= 'Z' ? y + 32 : y)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-void forgejo_lower(str s, struct buf *out) {
-    for (size_t i = 0; i < s.len; i++) {
-        char x = s.ptr[i];
-        buf_put_byte(out, x >= 'A' && x <= 'Z' ? (char)(x + 32) : x);
-    }
-}
-
-static bool is_space(char c) {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
-}
-
-static str trim(str s) {
-    while (s.len > 0 && is_space(s.ptr[0])) {
-        s = str_slice(s, 1, s.len - 1);
-    }
-    while (s.len > 0 && is_space(s.ptr[s.len - 1])) {
-        s.len--;
-    }
-    return s;
-}
-
 bool forgejo_is_queue_label(str name) {
     return str_eq(name, STR(FORGEJO_QUEUE_LABEL)) || str_eq(name, STR("queue"));
 }
@@ -162,7 +129,7 @@ bool forgejo_is_take_up_branch(str ref) {
 
 int64_t forgejo_unix(str s) {
     struct date_moment m;
-    return date_rfc3339_parse(trim(s), &m) ? m.unix : 0;
+    return date_rfc3339_parse(ascii_trim_space(s), &m) ? m.unix : 0;
 }
 
 // --- The client ---------------------------------------------------------------------------------
@@ -390,7 +357,7 @@ STATUS static enum status exchange(struct forgejo_client *c, str method, str pat
         buf_init(&msg, c->a);
         (void)read_up_to(resp, 400, &msg, nullptr);
         s = forgejo_fail(err, forgejo_other, "%.*s %.*s: %.*s %.*s", FORGEJO_S(method), FORGEJO_S(path),
-                         FORGEJO_S(line), FORGEJO_S(trim(buf_str(&msg))));
+                         FORGEJO_S(line), FORGEJO_S(ascii_trim_space(buf_str(&msg))));
         buf_drop(&msg);
     } else if (want) {
         struct netclient_error e;
@@ -1382,7 +1349,7 @@ STATUS enum status forgejo_raw(struct forgejo_client *c, str path, struct buf *o
         buf_init(&msg, c->a);
         (void)read_up_to(resp, 400, &msg, nullptr);
         s = forgejo_fail(err, forgejo_other, "GET %.*s: %.*s %.*s", FORGEJO_S(path),
-                         FORGEJO_S(netclient_response_status_line(resp)), FORGEJO_S(trim(buf_str(&msg))));
+                         FORGEJO_S(netclient_response_status_line(resp)), FORGEJO_S(ascii_trim_space(buf_str(&msg))));
         buf_drop(&msg);
     } else {
         s = read_body(resp, UINT64_MAX, out, err);

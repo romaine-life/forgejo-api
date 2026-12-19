@@ -19,9 +19,4 @@ STATUS enum status forgejo_pages(struct forgejo_client *c, str path, const struc
 // Moves the items of from onto the end of to (both lists of items of type), leaving from empty.
 void forgejo_list_append(const struct decl_type *type, void *to, void *from);
 
-// Whether a and b are the same in ASCII, letters in any case.
-bool forgejo_same_ascii(str a, str b);
-// s lowercased in ASCII, appended to out.
-void forgejo_lower(str s, struct buf *out);
-
 #endif
