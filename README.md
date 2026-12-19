@@ -66,8 +66,9 @@ wording, keys matched exactly rather than in any case, a wrongly typed value fai
 [ORD-206](https://openproject.home.romaine.life/wp/ORD-206) lists it. Bodies are written as Go
 writes a `map[string]any`: keys sorted, `<`, `>`, `&`, U+2028 and U+2029 escaped. A URL is made
 as Go's `http.NewRequest` makes one (`forgejo_go_url`): its path kept when Go counts it validly
-encoded, else escaped again, and Go's error for a bad escape or a control character. Times read
-as Go's `time.Parse(time.RFC3339, s)` reads them.
+encoded, else escaped again, and Go's error for a bad escape or a control character. Times are
+read as RFC 3339 by [base](https://forgejo.romaine.life/ix/base)'s `date_rfc3339_parse`, and
+percent-escapes' hex by its `hex_encode_upper` and `hex_digit_value`.
 
 ## Sets
 

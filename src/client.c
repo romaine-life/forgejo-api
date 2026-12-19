@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "base/dates.h"
 #include "internal.h"
 #include "forgejo_doors.h"
 #include "platform/file.h"
@@ -160,8 +161,8 @@ bool forgejo_is_take_up_branch(str ref) {
 }
 
 int64_t forgejo_unix(str s) {
-    struct forgejo_moment m;
-    return forgejo_parse_rfc3339(trim(s), &m) ? m.secs : 0;
+    struct date_moment m;
+    return date_rfc3339_parse(trim(s), &m) ? m.unix : 0;
 }
 
 // --- The client ---------------------------------------------------------------------------------
@@ -1055,9 +1056,9 @@ STATUS enum status forgejo_runs(struct forgejo_client *c, str repo, str workflow
     *out = (struct forgejo_workflow_run_list){0};
     for (size_t i = 0; s == status_ok && i < page.runs.len; i++) {
         struct forgejo_workflow_run *r = &page.runs.items[i];
-        struct forgejo_moment created;
-        if (str_eq(buf_str(&r->workflow), workflow) && forgejo_parse_rfc3339(buf_str(&r->created), &created) &&
-            (created.secs > since.secs || (created.secs == since.secs && created.nanos >= since.nanos))) {
+        struct date_moment created;
+        if (str_eq(buf_str(&r->workflow), workflow) && date_rfc3339_parse(buf_str(&r->created), &created) &&
+            (created.unix > since.secs || (created.unix == since.secs && (uint32_t)created.nanos >= since.nanos))) {
             *DECL_PUSH(*out, c->a) = *r;
             *r = (struct forgejo_workflow_run){0};
         }

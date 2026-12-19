@@ -748,10 +748,8 @@ void forgejo_path_escape(str s, struct buf *out);
 // a fragment kept as Go keeps it. A URL Go can't parse fails with Go's error.
 STATUS enum status forgejo_go_url(str raw, struct buf *out, struct error *err);
 
-// Parses as Go's time.Parse(time.RFC3339, s), which is a little looser than RFC 3339 (a one-digit
-// hour, a fraction after ',', an offset up to 24:60); false where Go returns an error.
-bool forgejo_parse_rfc3339(str s, struct forgejo_moment *out);
-// One of Forgejo's times as seconds since 1970, trimmed first; 0 when it has none.
+// One of Forgejo's times as seconds since 1970, trimmed first and read as RFC 3339 (ix/base's
+// date_rfc3339_parse); 0 when it has none.
 int64_t forgejo_unix(str s);
 
 #endif

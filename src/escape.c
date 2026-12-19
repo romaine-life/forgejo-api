@@ -1,8 +1,7 @@
 // Go's url.QueryEscape and url.PathEscape, which the paths are built with, and the URL Go's
 // http.NewRequest makes of a string.
+#include "base/codec.h"
 #include "internal.h"
-
-static const char hex_digits[] = "0123456789ABCDEF";
 
 static bool alnum(unsigned char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
@@ -19,8 +18,7 @@ static bool one_of(unsigned char c, const char *set) {
 
 static void put_escaped(struct buf *out, unsigned char c) {
     buf_put_byte(out, '%');
-    buf_put_byte(out, hex_digits[c >> 4]);
-    buf_put_byte(out, hex_digits[c & 15]);
+    hex_encode_upper(out, (str){(const char *)&c, 1});
 }
 
 void forgejo_query_escape(str s, struct buf *out) {
@@ -68,19 +66,6 @@ static bool valid_encoded(str s, bool (*should_escape)(unsigned char)) {
     return true;
 }
 
-static int hex_value(unsigned char c) {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
-
 // Go's strconv.Quote for the text its URL errors carry.
 static void go_quote(str s, struct buf *out) {
     buf_put_byte(out, '"');
@@ -120,8 +105,8 @@ STATUS static enum status unescape_path(str s, struct buf *out, struct buf *why)
             buf_put_byte(out, s.ptr[i++]);
             continue;
         }
-        int a = i + 1 < s.len ? hex_value((unsigned char)s.ptr[i + 1]) : -1;
-        int b = i + 2 < s.len ? hex_value((unsigned char)s.ptr[i + 2]) : -1;
+        int a = i + 1 < s.len ? hex_digit_value(s.ptr[i + 1]) : -1;
+        int b = i + 2 < s.len ? hex_digit_value(s.ptr[i + 2]) : -1;
         if (a < 0 || b < 0) {
             buf_put(why, STR("invalid URL escape "));
             go_quote(str_slice(s, i, 3), why);
