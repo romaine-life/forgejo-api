@@ -8,6 +8,7 @@
 #include "base/dates.h"
 #include "internal.h"
 #include "forgejo_doors.h"
+#include "forgejo_secrets.h"
 #include "platform/file.h"
 #include "platform/system.h"
 
@@ -146,29 +147,19 @@ static struct forgejo_client *client_of(str base, str token) {
 }
 
 STATUS enum status forgejo_client_new(struct forgejo_client **out, struct forgejo_error *err) {
-    struct buf token;
-    buf_init(&token, alloc_heap());
-    bool have = platform_env(platform_env_forgejo_token, &token) && token.len > 0;
-    if (!have) {
-        buf_clear(&token);
-        bool found = false;
-        struct error why;
-        if (platform_credential_read(STR("git:https://" FORGEJO_HOST), &token, &found, &why) != status_ok || !found) {
-            buf_drop(&token);
-            return forgejo_fail(err, forgejo_other,
-                                "no sign-in for " FORGEJO_HOST " in git's credential helper: store a Forgejo access "
-                                "token with `git credential approve` (README, Forgejo)");
-        }
-        if (token.len == 0) {
-            buf_drop(&token);
-            return forgejo_fail(err, forgejo_other, "git's credential helper has no token for " FORGEJO_HOST);
-        }
+    struct secrets_value token;
+    struct error why = {0};
+    if (secrets_read_this_pc(forgejo_secret_device, STR(FORGEJO_TOKEN_SECRET), &token, &why) != status_ok) {
+        secrets_value_drop(&token);
+        return forgejo_fail(err, forgejo_other, "no sign-in for " FORGEJO_HOST ": %.*s", (int)error_text(&why).len,
+                            error_text(&why).ptr);
     }
-    struct forgejo_client *c = client_of(STR("https://" FORGEJO_HOST "/api/v1"), buf_str(&token));
-    if (token.len > 0) {
-        memset(token.ptr, 0, token.len);
+    if (token.text.len == 0) {
+        secrets_value_drop(&token);
+        return forgejo_fail(err, forgejo_other, "ix's Forgejo token for this PC is empty");
     }
-    buf_drop(&token);
+    struct forgejo_client *c = client_of(STR("https://" FORGEJO_HOST "/api/v1"), buf_str(&token.text));
+    secrets_value_drop(&token);
     c->http = netclient_shared();
     c->writes = netclient_client_new(&(struct netclient_options){.redirects = netclient_redirects_never});
     *out = c;

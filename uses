@@ -5,5 +5,7 @@ ix/base
 ix/decl
 # The calls to Forgejo's API.
 ix/netclient
-# FORGEJO_TOKEN, the credential store, and the threads and lock the worlds are read with.
+# The threads and lock the worlds are read with.
 ix/platform
+# This PC's Forgejo token, devices/<pc>/forgejo-git/token, which a birth brings from the wad.
+ix/secrets

@@ -6,9 +6,9 @@
 
 A small client for the home Forgejo's API (forgejo.romaine.life): what the PR tools read and do to a
 pull request there, its CI runs and job logs, merges bound to the head that was checked, and the
-merge queue. It signs in with `FORGEJO_TOKEN`, or else the token Git Credential Manager keeps for the host
-(Windows' Credential Manager, target `git:https://forgejo.romaine.life`), the same credential git
-uses over HTTPS, so there is one sign-in to keep. Its calls go through
+merge queue. It signs in with this PC's Forgejo token in ix's secrets (`devices/<pc>/forgejo-git/token`, which a
+birth brings from the wad: genesis reads it from OpenBao), declared in `src/forgejo_secrets.h`; nothing else is read
+for one, no environment variable and no credential store. Its calls go through
 [netclient](https://forgejo.romaine.life/ix/netclient).
 
 Its names start `forgejo_`; the repository is `forgejo-api` because `forgejo` is the
@@ -93,7 +93,8 @@ bootstrap test ix/forgejo-api=<this checkout>   # in an ix/ix checkout (ix.md §
 ```
 
 `test/forgejo_test.c` carries the Rust's tests, against scripted local servers
-(`test/server.h`); no Forgejo is reached.
+(`test/server.h`); no Forgejo is reached. `test/token_test.c` signs in from a test store of ix's secrets with a
+made-up token.
 
 ## Shipping
 

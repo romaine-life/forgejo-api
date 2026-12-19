@@ -1,8 +1,8 @@
 // A small client for the home Forgejo's API (forgejo.romaine.life, nelsong6/forgejo): what the PR
 // tools read and do to a pull request there, its CI runs and job logs, merges bound to the head
 // that was checked, the merge queue's label, and sets of pull requests across repositories. It
-// signs in with FORGEJO_TOKEN, or else the token Git Credential Manager keeps for the host, the
-// same credential git uses over HTTPS, so there is one sign-in to keep. Answers are read with
+// signs in with this PC's Forgejo token in ix's secrets (devices/<pc>/forgejo-git/token, from the
+// wad). Answers are read with
 // decl; calls go through netclient.
 //
 // Every call that can fail returns a status and fills a struct forgejo_error, whose kind tells the
@@ -97,9 +97,9 @@ struct forgejo_client {
     bool owns_http;
 };
 
-// Signs in with FORGEJO_TOKEN when it is set and not empty, or else the token Git Credential
-// Manager keeps for FORGEJO_HOST in the OS's credential store (platform_credential_read of
-// "git:https://forgejo.romaine.life"), never prompting. Reads go through netclient's shared
+// Signs in with this PC's Forgejo token in ix's secrets (secrets_read_this_pc of
+// devices/<pc>/forgejo-git/token, which a birth brings from the wad); none is a failure that says
+// where one comes from. Nothing else is read for one. Reads go through netclient's shared
 // client. On success *out is the caller's to free with forgejo_client_free.
 STATUS enum status forgejo_client_new(struct forgejo_client **out, struct forgejo_error *err);
 // A client of base (an API root) signed in with token, whose reads go through a client of its
