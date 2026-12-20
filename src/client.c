@@ -259,11 +259,8 @@ STATUS static enum status client_out(struct netclient_client *via, const struct 
     if (decl_door_fits(str_from(forgejo_door_forgejo_far), req->url, &rest)) {
         return forgejo_door_forgejo(nullptr, via, req, resp, why);
     }
-    if (decl_door_fits(str_from(forgejo_door_source_far), req->url, &rest)) {
-        return forgejo_door_source(nullptr, via, req, resp, why);
-    }
     *why = (struct netclient_error){.fault = netclient_fault_other};
-    error_set(&why->text, "%.*s: the Forgejo client reaches only Forgejo and source (ix/forgejo-api's doors)",
+    error_set(&why->text, "%.*s: the Forgejo client reaches only Forgejo (ix/forgejo-api's doors)",
               (int)req->url.len, req->url.ptr);
     return status_failed;
 }
